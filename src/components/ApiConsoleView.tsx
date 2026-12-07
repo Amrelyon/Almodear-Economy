@@ -8,6 +8,7 @@ import {
   LayoutTemplate,
   Square,
 } from 'lucide-react';
+import { fetchAlmodearOperations } from '../lib/almodearApiClient';
 import {
   ApiOperationRecord,
   MarketListing,
@@ -49,16 +50,8 @@ export const ApiConsoleView: React.FC<ApiConsoleViewProps> = ({
   const [copiedMode, setCopiedMode] = useState<'sdk' | 'url' | null>(null);
 
   const fetchOperations = async () => {
-    try {
-      const qs = filterUid.trim() ? `?almUid=${encodeURIComponent(filterUid.trim())}` : '';
-      const res = await fetch(`/api/almodear/operations${qs}`);
-      if (res.ok) {
-        const data = await res.json();
-        setOperations(data.operations || []);
-      }
-    } catch {
-      // Keep UI responsive
-    }
+    const ops = await fetchAlmodearOperations(filterUid);
+    setOperations(ops);
   };
 
   useEffect(() => {
@@ -79,8 +72,10 @@ export const ApiConsoleView: React.FC<ApiConsoleViewProps> = ({
   };
 
   const servicesParam = selectedServices.join(',');
+  const basePath = ((import.meta.env.BASE_URL as string | undefined) || '/').replace(/\/$/, '');
   const originUrl =
-    typeof window !== 'undefined' ? window.location.origin : 'https://almodear.network';
+    (typeof window !== 'undefined' ? window.location.origin : 'https://almodear.network') +
+    basePath;
 
   const widgetStandaloneUrl = `${originUrl}/?widget=1&ownerUid=${encodeURIComponent(
     widgetOwner.almUid

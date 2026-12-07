@@ -49,6 +49,10 @@ import { SupplyDemandView } from './components/SupplyDemandView';
 import { TimeAccountabilityView } from './components/TimeAccountabilityView';
 import { UserProfileModal } from './components/UserProfileModal';
 import {
+  executeAlmodearWidgetApi,
+  syncStaticMockOperations,
+} from './lib/almodearApiClient';
+import {
   appendLedgerToUser,
   calculateAlmodearHourValue,
   getUserSpendableUsd,
@@ -756,16 +760,12 @@ export default function App() {
       })
     );
 
-    // Log to Almodear API Clients-to-Person ledger
-    void fetch('/api/almodear/clients-to-person', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        recipientAlmUid: validRows[0]?.almUid || 'ALM-2',
-        recipientName: label,
-        transfers: validRows.map((r) => ({ fromAlmUid: currentUser.almUid, hours: r.hours })),
-      }),
-    }).catch(() => undefined);
+    // Log to Almodear API Clients-to-Person ledger (supports both Express & static GitHub Pages)
+    void executeAlmodearWidgetApi('/api/almodear/clients-to-person', {
+      recipientAlmUid: validRows[0]?.almUid || 'ALM-2',
+      recipientName: label,
+      transfers: validRows.map((r) => ({ fromAlmUid: currentUser.almUid, hours: r.hours })),
+    });
   };
 
   // Admin Mock Data Management (#12)
@@ -802,6 +802,7 @@ export default function App() {
     setProfileModalUid(null);
     setMarketModalItem(null);
 
+    syncStaticMockOperations('clear');
     void fetch('/api/almodear/admin/mock-data', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -824,6 +825,7 @@ export default function App() {
     setDelegates(INITIAL_DELEGATES);
     setConfig(INITIAL_CONFIG);
 
+    syncStaticMockOperations('restore');
     void fetch('/api/almodear/admin/mock-data', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

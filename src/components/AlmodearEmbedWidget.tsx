@@ -12,6 +12,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { executeAlmodearWidgetApi } from '../lib/almodearApiClient';
 import { calculateAlmodearHourValue, SCOPE_LABELS } from '../lib/almodearFormula';
 import {
   MarketListing,
@@ -204,27 +205,17 @@ export const AlmodearEmbedWidget: React.FC<AlmodearEmbedWidgetProps> = ({
   ) => {
     setBusy(true);
     setWidgetStatus(null);
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+    const result = await executeAlmodearWidgetApi(endpoint, payload);
+    if (!result.ok) {
+      setWidgetStatus({ ok: false, text: result.error || 'Could not complete request.' });
+    } else {
+      setWidgetStatus({
+        ok: true,
+        text: `${friendlyOkPrefix} — ${result.record?.summary || 'Confirmed.'}`,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setWidgetStatus({ ok: false, text: data.error || 'Could not complete request.' });
-      } else {
-        setWidgetStatus({
-          ok: true,
-          text: `${friendlyOkPrefix} — ${data.record?.summary || 'Confirmed.'}`,
-        });
-        onApiTriggered?.();
-      }
-    } catch {
-      setWidgetStatus({ ok: false, text: 'Network error reaching Almodear.' });
-    } finally {
-      setBusy(false);
+      onApiTriggered?.();
     }
+    setBusy(false);
   };
 
   const renderServiceIcon = (id: AlmodearServiceId) => {
