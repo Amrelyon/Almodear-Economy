@@ -8,6 +8,8 @@ interface ExchangeViewProps {
   offers: ExchangeOffer[];
   currentUser: UserProfile;
   users: UserProfile[];
+  isAuthenticated?: boolean;
+  onRequireAuth?: (actionLabel?: string) => void;
   onAddOffer: (offer: ExchangeOffer) => void;
   onUpdateOffer: (offer: ExchangeOffer) => void;
   onTransferHours: (fromUid: string, toUid: string, hours: number) => void;
@@ -18,6 +20,8 @@ export const ExchangeView: React.FC<ExchangeViewProps> = ({
   offers,
   currentUser,
   users,
+  isAuthenticated = false,
+  onRequireAuth,
   onAddOffer,
   onUpdateOffer,
   onTransferHours,
@@ -29,6 +33,10 @@ export const ExchangeView: React.FC<ExchangeViewProps> = ({
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      onRequireAuth?.('list hours on the P2P Exchange');
+      return;
+    }
     if (hoursAmount <= 0 || askingUsd <= 0) return;
     if (hoursAmount > currentUser.hoursServed) {
       setNotice('Cannot list more hours than your served time balance.');
@@ -53,6 +61,10 @@ export const ExchangeView: React.FC<ExchangeViewProps> = ({
   };
 
   const handleCommitBuy = (offer: ExchangeOffer) => {
+    if (!isAuthenticated) {
+      onRequireAuth?.('buy hours on the P2P Exchange');
+      return;
+    }
     if (offer.sellerUid === currentUser.uid) {
       setNotice(`Blocked: ${currentUser.almUid} cannot buy its own listed hours.`);
       return;
@@ -70,6 +82,10 @@ export const ExchangeView: React.FC<ExchangeViewProps> = ({
   };
 
   const handleSellerConfirm = (offer: ExchangeOffer) => {
+    if (!isAuthenticated) {
+      onRequireAuth?.('confirm P2P Exchange payment');
+      return;
+    }
     if (!offer.buyerUid) return;
     onUpdateOffer({
       ...offer,
@@ -90,6 +106,23 @@ export const ExchangeView: React.FC<ExchangeViewProps> = ({
         </p>
       </div>
 
+      {!isAuthenticated ? (
+        <div className="rounded-2xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold">Sign in with Google to Trade on P2P Exchange</h2>
+            <p className="text-xs text-neutral-600 dark:text-neutral-300 mt-0.5">
+              You can browse open hour exchange offers below without logging in. Sign in with Google to list or buy hours.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onRequireAuth?.('list or buy hours on P2P Exchange')}
+            className="px-4 py-2 rounded-lg bg-[#9E7B32] text-white text-xs font-semibold hover:bg-[#846526]"
+          >
+            Sign in with Google
+          </button>
+        </div>
+      ) : (
       <form
         onSubmit={handleCreate}
         className="rounded-2xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] p-5 grid grid-cols-1 md:grid-cols-4 gap-4 items-end"
@@ -127,6 +160,7 @@ export const ExchangeView: React.FC<ExchangeViewProps> = ({
           <Plus className="w-4 h-4" /> List Hours for Exchange
         </button>
       </form>
+      )}
 
       {notice && (
         <div className="p-3.5 rounded-xl border border-[#C5A45E]/45 bg-[#FAF6EC] dark:bg-[#2A261E] text-xs font-medium">

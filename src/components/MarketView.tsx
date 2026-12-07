@@ -23,6 +23,8 @@ interface MarketViewProps {
   currentUser: UserProfile;
   config: PlatformConfig;
   searchQuery: string;
+  isAuthenticated?: boolean;
+  onRequireAuth?: (actionLabel?: string) => void;
   selectedItemModal: MarketListing | null;
   onSetSelectedItemModal: (item: MarketListing | null) => void;
   onPlaceOrder: (order: OrderRecord, updatedInventory: number) => void;
@@ -36,6 +38,8 @@ export const MarketView: React.FC<MarketViewProps> = ({
   currentUser,
   config,
   searchQuery,
+  isAuthenticated = false,
+  onRequireAuth,
   selectedItemModal,
   onSetSelectedItemModal,
   onPlaceOrder,
@@ -84,6 +88,10 @@ export const MarketView: React.FC<MarketViewProps> = ({
 
   const handleCheckout = (item: MarketListing) => {
     setFeedback('');
+    if (!isAuthenticated) {
+      onRequireAuth?.('place orders and deal in the Almodear Market');
+      return;
+    }
     if (item.ownerUid === currentUser.uid || item.ownerAlmUid === currentUser.almUid) {
       setFeedback(`Blocked: ${currentUser.almUid} cannot serve or order from its own UID.`);
       return;
@@ -176,18 +184,30 @@ export const MarketView: React.FC<MarketViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="text-xs px-3.5 py-2 rounded-xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] tabular-nums">
-            Spendable Hours Value:{' '}
-            <strong className="text-[#8A6924] dark:text-[#E7C87E]">
-              ${spendableUsd.toLocaleString()} USD
-            </strong>
-          </div>
-          <div className="text-xs px-3.5 py-2 rounded-xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] tabular-nums">
-            Daily Obligation:{' '}
-            <strong>
-              {currentDailyObligation.toFixed(2)}h / {maxAllowedObligation.toFixed(2)}h cap
-            </strong>
-          </div>
+          {isAuthenticated ? (
+            <>
+              <div className="text-xs px-3.5 py-2 rounded-xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] tabular-nums">
+                Spendable Hours Value:{' '}
+                <strong className="text-[#8A6924] dark:text-[#E7C87E]">
+                  ${spendableUsd.toLocaleString()} USD
+                </strong>
+              </div>
+              <div className="text-xs px-3.5 py-2 rounded-xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] tabular-nums">
+                Daily Obligation:{' '}
+                <strong>
+                  {currentDailyObligation.toFixed(2)}h / {maxAllowedObligation.toFixed(2)}h cap
+                </strong>
+              </div>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onRequireAuth?.('place orders and trade hours in the Market')}
+              className="text-xs px-3.5 py-2 rounded-xl border border-[#9E7B32] bg-[#FAF6EC] dark:bg-[#2A261E] font-semibold text-[#8A6924] dark:text-[#E7C87E] hover:bg-[#9E7B32] hover:text-white transition-colors"
+            >
+              View-Only Mode · Sign in with Google to Order
+            </button>
+          )}
         </div>
       </div>
 
@@ -435,8 +455,13 @@ export const MarketView: React.FC<MarketViewProps> = ({
                   onClick={() => handleCheckout(selectedItemModal)}
                   className="px-5 py-2 rounded-lg bg-[#9E7B32] text-white text-xs font-semibold hover:bg-[#846526]"
                 >
-                  Confirm &amp; Deal {(selectedItemModal.hoursCost * qty).toFixed(1)}h ($
-                  {(selectedItemModal.hoursCost * qty * getScopeRateUsd(selectedItemModal.scope)).toFixed(0)} USD)
+                  {isAuthenticated
+                    ? `Confirm & Deal ${(selectedItemModal.hoursCost * qty).toFixed(1)}h ($${(
+                        selectedItemModal.hoursCost *
+                        qty *
+                        getScopeRateUsd(selectedItemModal.scope)
+                      ).toFixed(0)} USD)`
+                    : 'Sign in with Google to Deal'}
                 </button>
               </div>
             </div>

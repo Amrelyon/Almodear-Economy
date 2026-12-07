@@ -38,6 +38,7 @@ import { ApiConsoleView } from './components/ApiConsoleView';
 import { AssociationsView } from './components/AssociationsView';
 import { BatchPaymentModal } from './components/BatchPaymentModal';
 import { ExchangeView } from './components/ExchangeView';
+import { GoogleAuthModal, GuestViewOnlyCard } from './components/GoogleAuthModal';
 import { LanguageSelector } from './components/LanguageSelector';
 import { LogisticsView } from './components/LogisticsView';
 import { MapExplorer } from './components/MapExplorer';
@@ -117,6 +118,50 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'admin', label: 'Admin Panel', shortLabel: 'Admin', icon: ShieldCheck },
 ];
 
+const GUEST_USER: UserProfile = {
+  uid: 'guest-viewer',
+  almUid: 'GUEST',
+  name: 'Guest Viewer',
+  email: '',
+  avatarUrl: '',
+  nationality: 'Guest',
+  country: 'Egypt',
+  city: 'Cairo',
+  district: 'Downtown',
+  lat: 30.0444,
+  lng: 31.2357,
+  isOnline: false,
+  isVerified: false,
+  isBlocked: false,
+  frozenUntil: null,
+  videoCallRequested: false,
+  hidePhotoLogFromPublic: true,
+  serviceSummary: 'View-only visitor. Sign in with Google to participate.',
+  publicContact: '',
+  socialLinks: '',
+  adTitle: '',
+  adMediaUrl: '',
+  adMediaType: 'none',
+  dailyWorkingHours: 0,
+  availableHours: 0,
+  hoursServed: 0,
+  hoursReceived: 0,
+  earnedUsdBalance: 0,
+  spentUsdBalance: 0,
+  dailyLedger: [],
+  clientsServedCount: 0,
+  idleMinutesWithoutRequests: 0,
+  vacationCreditHours: 0,
+  grantBalanceHours: 0,
+  monthlyGrantHours: 0,
+  monthlyGrantUntil: null,
+  monthlyFeePaidUntil: '',
+  photoHistory: [],
+  wealthSuccessors: [],
+  absentMonthsLimit: 12,
+  mutedUserUids: [],
+};
+
 export default function App() {
   const [isDark, setIsDark] = useState(false);
   const [activeSection, setActiveSection] = useState<AppSection>('map');
@@ -128,10 +173,13 @@ export default function App() {
   // Google Maps Demo Key Quota Exceeded banner state
   const [quotaBannerVisible, setQuotaBannerVisible] = useState(false);
 
-  // Firebase Auth state
+  // Firebase Auth state (strictly Google login required for participation)
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authPromptAction, setAuthPromptAction] = useState('');
+  const [authModalError, setAuthModalError] = useState('');
 
   // Core Network State
   const [users, setUsers] = useState<UserProfile[]>(INITIAL_USERS);
@@ -381,17 +429,21 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const currentUser = useMemo(
-    () => users.find((u) => u.uid === currentUserUid) || users[0],
-    [users, currentUserUid]
-  );
+  const isAuthenticated = Boolean(firebaseUser && !firebaseUser.isAnonymous);
+
+  const currentUser = useMemo(() => {
+    if (!isAuthenticated) return GUEST_USER;
+    return users.find((u) => u.uid === currentUserUid) || users[0];
+  }, [isAuthenticated, users, currentUserUid]);
 
   const isAdminViewer = useMemo(
     () =>
-      currentUser.almUid === 'ALM-1' ||
-      currentUser.email === 'amrelyon@gmail.com' ||
-      (config.adminAbsent && delegates.some((d) => d.uid === currentUser.uid)),
-    [currentUser, config.adminAbsent, delegates]
+      isAuthenticated &&
+      (firebaseUser?.email?.toLowerCase() === 'amrelyon@gmail.com' ||
+        currentUser.almUid === 'ALM-1' ||
+        currentUser.email === 'amrelyon@gmail.com' ||
+        (config.adminAbsent && delegates.some((d) => d.uid === currentUser.uid))),
+    [isAuthenticated, firebaseUser, currentUser, config.adminAbsent, delegates]
   );
 
   const profileModalUser = useMemo(
@@ -399,25 +451,60 @@ export default function App() {
     [users, profileModalUid]
   );
 
-  const handleGoogleAuth = async () => {
+  const openAuthGate = (actionLabel?: string) => {
+    setAuthModalError('');
+    setAuthPromptAction(actionLabel || 'participate in the Almodear network');
+    setAuthModalOpen(true);
+  };
+
+  const requireGoogleAuth = (actionLabel?: string): boolean => {
+    if (isAuthenticated) return true;
+    openAuthGate(actionLabel);
+    return false;
+  };
+
+  const handleGoogleSignIn = async () => {
     setAuthNotice('');
+    setAuthModalError('');
     setAuthBusy(true);
     try {
-      if (firebaseUser) {
-        await signOutFirebase();
-        setCurrentUserUid(INITIAL_USERS[0].uid);
-      } else {
-        await signInWithGooglePopup();
+      await signInWithGooglePopup();
+      setAuthModalOpen(false);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message.includes('not configured')
+          ? 'Firebase Google Sign-In keys are not configured in this environment yet. Browsing remains View-Only.'
+          : 'Google sign-in popup was closed or blocked. Please sign in with Google to participate.';
+      setAuthModalError(msg);
+      if (!authModalOpen) {
+        setAuthPromptAction('participate in the Almodear network');
+        setAuthModalOpen(true);
       }
-    } catch {
-      setAuthNotice('Popup closed or unavailable. Continuing with active Almodear UID.');
     } finally {
       setAuthBusy(false);
     }
   };
 
-  // State Handlers
+  const handleGoogleAuth = async () => {
+    setAuthNotice('');
+    setAuthModalError('');
+    if (isAuthenticated) {
+      setAuthBusy(true);
+      try {
+        await signOutFirebase();
+        setCurrentUserUid(INITIAL_USERS[0].uid);
+        setAuthNotice('Signed out. You are now browsing in View-Only Guest Mode.');
+      } finally {
+        setAuthBusy(false);
+      }
+      return;
+    }
+    await handleGoogleSignIn();
+  };
+
+  // State Handlers (all strictly gated behind Google Sign-In)
   const handleUpdateUser = async (updated: UserProfile) => {
+    if (!requireGoogleAuth('update your profile or map pin')) return;
     setUsers((prev) => prev.map((u) => (u.uid === updated.uid ? updated : u)));
 
     // Sync allowed profile fields to Firestore if authenticated as owner
@@ -455,10 +542,12 @@ export default function App() {
   };
 
   const handleAddListing = (listing: MarketListing) => {
+    if (!requireGoogleAuth('post a new Supply or Demand listing')) return;
     setListings((prev) => [listing, ...prev]);
   };
 
   const handleUpdateListing = (listing: MarketListing) => {
+    if (!requireGoogleAuth('update a listing or its map pin')) return;
     setListings((prev) => prev.map((l) => (l.id === listing.id ? listing : l)));
   };
 
@@ -469,6 +558,7 @@ export default function App() {
     city: string,
     district: string
   ) => {
+    if (!requireGoogleAuth('sync your map pin to your listings')) return;
     setListings((prev) =>
       prev.map((l) =>
         l.ownerUid === currentUser.uid
@@ -486,6 +576,7 @@ export default function App() {
   };
 
   const handlePlaceOrder = (order: OrderRecord, updatedInventory: number) => {
+    if (!requireGoogleAuth('place a market order')) return;
     setOrders((prev) => [order, ...prev]);
     setListings((prev) =>
       prev.map((l) =>
@@ -554,10 +645,12 @@ export default function App() {
   };
 
   const handleUpdateOrder = (updated: OrderRecord) => {
+    if (!requireGoogleAuth('update an order or delivery status')) return;
     setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
   };
 
   const handleLogSession = (session: TimeSessionLog) => {
+    if (!requireGoogleAuth('log service time')) return;
     if (session.providerUid === session.clientUid) return;
     setSessions((prev) => [session, ...prev]);
     const rateUsd =
@@ -609,10 +702,12 @@ export default function App() {
   };
 
   const handleSubmitReport = (report: ReportRecord) => {
+    if (!requireGoogleAuth('submit an excuse or witness report')) return;
     setReports((prev) => [report, ...prev]);
   };
 
   const handleResolveReport = (reportId: string, deductHours: number) => {
+    if (!requireGoogleAuth('resolve accountability reports')) return;
     const rep = reports.find((r) => r.id === reportId);
     if (!rep) return;
     setReports((prev) =>
@@ -647,14 +742,17 @@ export default function App() {
   };
 
   const handleAddOffer = (offer: ExchangeOffer) => {
+    if (!requireGoogleAuth('list hours on P2P Exchange')) return;
     setExchangeOffers((prev) => [offer, ...prev]);
   };
 
   const handleUpdateOffer = (offer: ExchangeOffer) => {
+    if (!requireGoogleAuth('commit or confirm a P2P Exchange trade')) return;
     setExchangeOffers((prev) => prev.map((o) => (o.id === offer.id ? offer : o)));
   };
 
   const handleTransferHours = (fromUid: string, toUid: string, hours: number) => {
+    if (!requireGoogleAuth('transfer hours on P2P Exchange')) return;
     if (fromUid === toUid || hours <= 0) return;
     const { finalHourValueUsd: hourEquivalentUsd, serviceClass } =
       calculateAlmodearHourValue(listings, config);
@@ -701,22 +799,27 @@ export default function App() {
   };
 
   const handleCreateAssociation = (assoc: Association) => {
+    if (!requireGoogleAuth('create an association')) return;
     setAssociations((prev) => [assoc, ...prev]);
   };
 
   const handleUpdateAssociation = (assoc: Association) => {
+    if (!requireGoogleAuth('participate in association projects, votes, or chat')) return;
     setAssociations((prev) => prev.map((a) => (a.id === assoc.id ? assoc : a)));
   };
 
   const handleAddProvider = (lp: LogisticsProvider) => {
+    if (!requireGoogleAuth('register a delivery service')) return;
     setLogistics((prev) => [lp, ...prev]);
   };
 
   const handleSendMessage = (msg: DirectMessage) => {
+    if (!requireGoogleAuth('send a direct message')) return;
     setMessages((prev) => [...prev, msg]);
   };
 
   const handleToggleMute = (targetUid: string) => {
+    if (!requireGoogleAuth('mute or unmute members')) return;
     setUsers((prev) =>
       prev.map((u) => {
         if (u.uid !== currentUser.uid) return u;
@@ -735,6 +838,7 @@ export default function App() {
     recipients: { almUid: string; name: string; hours: number; roleNote: string }[],
     label: string
   ) => {
+    if (!requireGoogleAuth('execute a batch payout')) return;
     const validRows = recipients.filter(
       (r) => r.almUid !== currentUser.almUid && r.hours > 0
     );
@@ -793,6 +897,7 @@ export default function App() {
 
   // Admin Mock Data Management (#12)
   const handleDeleteAllMockData = () => {
+    if (!requireGoogleAuth('manage admin mock data') || !isAdminViewer) return;
     const cleanAdmin: UserProfile = {
       ...currentUser,
       hoursServed: 0,
@@ -834,6 +939,7 @@ export default function App() {
   };
 
   const handleRestoreMockData = () => {
+    if (!requireGoogleAuth('restore mock data') || !isAdminViewer) return;
     setUsers(INITIAL_USERS);
     setCurrentUserUid(INITIAL_USERS[0].uid);
     setListings(INITIAL_LISTINGS);
@@ -857,6 +963,7 @@ export default function App() {
   };
 
   const handleAddMockSampleBatch = () => {
+    if (!requireGoogleAuth('add mock sample batch') || !isAdminViewer) return;
     const nextIdx = users.length + 1;
     const newAlmUid = `ALM-${nextIdx}`;
     const newUid = `usr-${nextIdx}-${Date.now().toString().slice(-3)}`;
@@ -1029,6 +1136,7 @@ export default function App() {
     assocName: string,
     recipients: { almUid: string; name: string; hours: number; roleNote: string }[]
   ) => {
+    if (!requireGoogleAuth('open profit payout distribution')) return;
     setBatchModalInitial({ name: assocName, recipients });
     setBatchModalOpen(true);
   };
@@ -1038,7 +1146,7 @@ export default function App() {
 
   if (widgetParams) {
     const ownerUser =
-      users.find((u) => u.almUid === widgetParams.ownerUid) || users[0];
+      users.find((u) => u.almUid === widgetParams.ownerUid) || users[0] || currentUser;
     return (
       <div className="min-h-screen p-4 bg-white dark:bg-[#1E1E1E] text-black dark:text-white flex items-start justify-center">
         <div className="w-full max-w-md">
@@ -1052,7 +1160,18 @@ export default function App() {
             selectedServices={widgetParams.selectedServices}
             buttonLabel={widgetParams.label}
             defaultOpen={widgetParams.defaultOpen}
+            isAuthenticated={isAuthenticated}
+            onRequireAuth={openAuthGate}
             standalone
+          />
+          <GoogleAuthModal
+            open={authModalOpen}
+            actionLabel={authPromptAction}
+            busy={authBusy}
+            errorMessage={authModalError}
+            isFirebaseConfigured={isFirebaseConfigured}
+            onSignInWithGoogle={handleGoogleSignIn}
+            onClose={() => setAuthModalOpen(false)}
           />
         </div>
       </div>
@@ -1135,31 +1254,38 @@ export default function App() {
           />
         </div>
 
-        {/* Right: Active Profile Switcher + Login + Profile + Google Translate + Theme */}
+        {/* Right: Admin Switcher (Admin Only) + Profile + Google Login + Translate + Theme */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* Active ALM-UID Switcher for testing multi-user governance & blocking self-service */}
-          <select
-            aria-label="Active Almodear Member"
-            value={currentUser.uid}
-            onChange={(e) => setCurrentUserUid(e.target.value)}
-            className="hidden sm:block h-9 px-2.5 rounded-lg border border-[#C5A45E]/45 bg-[#FAF6EC] dark:bg-[#2A261E] text-xs font-mono-num text-black dark:text-white"
-          >
-            {users.map((u) => (
-              <option key={u.uid} value={u.uid}>
-                {u.almUid} · {u.name}
-              </option>
-            ))}
-          </select>
+          {isAdminViewer && (
+            <select
+              aria-label="Admin Account View Switcher"
+              value={currentUser.uid}
+              onChange={(e) => setCurrentUserUid(e.target.value)}
+              className="hidden sm:block h-9 px-2.5 rounded-lg border border-[#C5A45E]/45 bg-[#FAF6EC] dark:bg-[#2A261E] text-xs font-mono-num text-black dark:text-white"
+            >
+              {users.map((u) => (
+                <option key={u.uid} value={u.uid}>
+                  {u.almUid} · {u.name}
+                </option>
+              ))}
+            </select>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveSection('profile')}
-            className="h-9 px-2.5 rounded-lg border border-[#C5A45E]/45 bg-[#FAF6EC] dark:bg-[#2A261E] text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#9E7B32] whitespace-nowrap"
-            title="Open My Profile & Live Photo Log"
-          >
-            <UserIcon className="w-3.5 h-3.5 text-[#9E7B32] dark:text-[#DFBE76]" />
-            <span className="hidden lg:inline font-mono-num">{currentUser.almUid}</span>
-          </button>
+          {isAuthenticated ? (
+            <button
+              type="button"
+              onClick={() => setActiveSection('profile')}
+              className="h-9 px-2.5 rounded-lg border border-[#C5A45E]/45 bg-[#FAF6EC] dark:bg-[#2A261E] text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[#9E7B32] whitespace-nowrap"
+              title="Open My Profile & Live Photo Log"
+            >
+              <UserIcon className="w-3.5 h-3.5 text-[#9E7B32] dark:text-[#DFBE76]" />
+              <span className="hidden lg:inline font-mono-num">{currentUser.almUid}</span>
+            </button>
+          ) : (
+            <span className="hidden lg:inline-flex items-center px-2.5 h-9 rounded-lg border border-[#C5A45E]/35 bg-[#FAF6EC] dark:bg-[#2A261E] text-[11px] font-medium text-neutral-600 dark:text-neutral-300 whitespace-nowrap">
+              View-Only Guest
+            </span>
+          )}
 
           <button
             type="button"
@@ -1167,7 +1293,7 @@ export default function App() {
             onClick={handleGoogleAuth}
             className="h-9 px-2.5 sm:px-3 rounded-lg bg-[#9E7B32] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#846526] transition-colors whitespace-nowrap"
           >
-            {firebaseUser ? (
+            {isAuthenticated ? (
               <>
                 <LogOut className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Sign Out</span>
@@ -1175,7 +1301,7 @@ export default function App() {
             ) : (
               <>
                 <LogIn className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Login</span>
+                <span className="hidden sm:inline">Sign in with Google</span>
               </>
             )}
           </button>
@@ -1196,6 +1322,22 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      {!isAuthenticated && (
+        <div className="px-4 py-2 bg-[#FAF6EC] dark:bg-[#2A261E] border-b border-[#C5A45E]/35 text-xs flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <strong>View-Only Mode:</strong> You can browse maps, listings, market menus, and live Hour Value without logging in. Sign in with Google to participate.
+          </span>
+          <button
+            type="button"
+            disabled={authBusy}
+            onClick={() => openAuthGate('post listings, place orders, pin locations, or message members')}
+            className="px-3 py-1 rounded-lg bg-[#9E7B32] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#846526]"
+          >
+            <LogIn className="w-3 h-3" /> Sign in with Google
+          </button>
+        </div>
+      )}
 
       {authNotice && (
         <div className="px-4 py-1.5 bg-[#FAF6EC] dark:bg-[#2A261E] border-b border-[#C5A45E]/30 text-xs text-center">
@@ -1255,17 +1397,37 @@ export default function App() {
           </nav>
 
           {!sidebarCollapsed && (
-            <div className="p-3 m-2 rounded-xl border border-[#C5A45E]/35 bg-white dark:bg-[#1B1B1B] text-[11px] space-y-1 tabular-nums">
-              <div className="font-semibold text-[#8A6924] dark:text-[#E7C87E]">
-                {currentUser.almUid} · {currentUser.isOnline ? 'Online' : 'Offline'}
-              </div>
-              <div className="text-neutral-600 dark:text-neutral-300">
-                Served: <strong>{currentUser.hoursServed}h</strong> · Recv:{' '}
-                <strong>{currentUser.hoursReceived}h</strong>
-              </div>
-              <div className="text-neutral-700 dark:text-neutral-200">
-                Wallet: <strong>${getUserSpendableUsd(currentUser).toLocaleString()} USD</strong>
-              </div>
+            <div className="p-3 m-2 rounded-xl border border-[#C5A45E]/35 bg-white dark:bg-[#1B1B1B] text-[11px] space-y-1.5 tabular-nums">
+              {isAuthenticated ? (
+                <>
+                  <div className="font-semibold text-[#8A6924] dark:text-[#E7C87E]">
+                    {currentUser.almUid} · {currentUser.isOnline ? 'Online' : 'Offline'}
+                  </div>
+                  <div className="text-neutral-600 dark:text-neutral-300">
+                    Served: <strong>{currentUser.hoursServed}h</strong> · Recv:{' '}
+                    <strong>{currentUser.hoursReceived}h</strong>
+                  </div>
+                  <div className="text-neutral-700 dark:text-neutral-200">
+                    Wallet: <strong>${getUserSpendableUsd(currentUser).toLocaleString()} USD</strong>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="font-semibold text-[#8A6924] dark:text-[#E7C87E]">
+                    Guest · View Only
+                  </div>
+                  <p className="text-neutral-600 dark:text-neutral-300 leading-snug">
+                    Log in with Google to earn hours, post listings, or place orders.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => openAuthGate('participate in the Almodear network')}
+                    className="w-full h-8 rounded-lg bg-[#9E7B32] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 hover:bg-[#846526]"
+                  >
+                    <LogIn className="w-3 h-3" /> Sign in with Google
+                  </button>
+                </>
+              )}
             </div>
           )}
         </aside>
@@ -1296,6 +1458,8 @@ export default function App() {
               config={config}
               searchQuery={searchQuery}
               isDark={isDark}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={openAuthGate}
               onSelectUser={setProfileModalUid}
               onOpenMarketItem={handleOpenMarketItem}
               onUpdateUser={handleUpdateUser}
@@ -1311,6 +1475,8 @@ export default function App() {
               currentUser={currentUser}
               config={config}
               searchQuery={searchQuery}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={openAuthGate}
               selectedItemModal={marketModalItem}
               onSetSelectedItemModal={setMarketModalItem}
               onPlaceOrder={handlePlaceOrder}
@@ -1326,6 +1492,8 @@ export default function App() {
               users={users}
               config={config}
               isDark={isDark}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={openAuthGate}
               onAddListing={handleAddListing}
               onUpdateListing={handleUpdateListing}
               onSelectUser={setProfileModalUid}
@@ -1338,9 +1506,12 @@ export default function App() {
               logistics={logistics}
               currentUser={currentUser}
               users={users}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={openAuthGate}
               onUpdateOrder={handleUpdateOrder}
               onSelectUser={setProfileModalUid}
               onOpenBatchModal={() => {
+                if (!requireGoogleAuth('open batch payout dialog')) return;
                 setBatchModalInitial({});
                 setBatchModalOpen(true);
               }}
@@ -1355,6 +1526,8 @@ export default function App() {
               sessions={sessions}
               reports={reports}
               config={config}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={openAuthGate}
               onUpdateUser={handleUpdateUser}
               onLogSession={handleLogSession}
               onSubmitReport={handleSubmitReport}
@@ -1367,6 +1540,8 @@ export default function App() {
               offers={exchangeOffers}
               currentUser={currentUser}
               users={users}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={openAuthGate}
               onAddOffer={handleAddOffer}
               onUpdateOffer={handleUpdateOffer}
               onTransferHours={handleTransferHours}
@@ -1379,6 +1554,8 @@ export default function App() {
               associations={associations}
               currentUser={currentUser}
               users={users}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={openAuthGate}
               onCreateAssociation={handleCreateAssociation}
               onUpdateAssociation={handleUpdateAssociation}
               onSelectUser={setProfileModalUid}
@@ -1392,6 +1569,8 @@ export default function App() {
               orders={orders}
               currentUser={currentUser}
               users={users}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={openAuthGate}
               onAddProvider={handleAddProvider}
               onUpdateOrder={handleUpdateOrder}
               onSelectUser={setProfileModalUid}
@@ -1404,6 +1583,8 @@ export default function App() {
               users={users}
               messages={messages}
               initialRecipientUid={messagePeerUid}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={openAuthGate}
               onSendMessage={handleSendMessage}
               onToggleMute={handleToggleMute}
               onSelectUser={setProfileModalUid}
@@ -1415,6 +1596,8 @@ export default function App() {
               key={currentUser.uid}
               currentUser={currentUser}
               isDark={isDark}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={openAuthGate}
               myListingsCount={listings.filter((l) => l.ownerUid === currentUser.uid).length}
               onUpdateUser={handleUpdateUser}
               onSyncPinToMyListings={handleSyncProfilePinToListings}
@@ -1428,27 +1611,56 @@ export default function App() {
               listings={listings}
               orders={orders}
               config={config}
+              isAuthenticated={isAuthenticated}
+              onRequireAuth={openAuthGate}
             />
           )}
 
           {activeSection === 'admin' && (
-            <AdminPanelView
-              users={users}
-              reports={reports}
-              config={config}
-              delegates={delegates}
-              currentUser={currentUser}
-              initialInspectUserUid={adminInspectUid}
-              onClearInspectUser={() => setAdminInspectUid(null)}
-              onUpdateUser={handleUpdateUser}
-              onUpdateConfig={setConfig}
-              onResolveReport={handleResolveReport}
-              onUpdateDelegates={setDelegates}
-              onSelectUser={setProfileModalUid}
-              onDeleteAllMockData={handleDeleteAllMockData}
-              onRestoreMockData={handleRestoreMockData}
-              onAddMockSampleBatch={handleAddMockSampleBatch}
-            />
+            isAuthenticated && isAdminViewer ? (
+              <AdminPanelView
+                users={users}
+                reports={reports}
+                config={config}
+                delegates={delegates}
+                currentUser={currentUser}
+                initialInspectUserUid={adminInspectUid}
+                onClearInspectUser={() => setAdminInspectUid(null)}
+                onUpdateUser={handleUpdateUser}
+                onUpdateConfig={(cfg) => {
+                  if (!requireGoogleAuth('update platform config') || !isAdminViewer) return;
+                  setConfig(cfg);
+                }}
+                onResolveReport={handleResolveReport}
+                onUpdateDelegates={(next) => {
+                  if (!requireGoogleAuth('update admin delegates') || !isAdminViewer) return;
+                  setDelegates(next);
+                }}
+                onSelectUser={setProfileModalUid}
+                onDeleteAllMockData={handleDeleteAllMockData}
+                onRestoreMockData={handleRestoreMockData}
+                onAddMockSampleBatch={handleAddMockSampleBatch}
+              />
+            ) : (
+              <GuestViewOnlyCard
+                title={
+                  isAuthenticated
+                    ? 'Administrator Access Required'
+                    : 'Sign in with Google for Admin Access'
+                }
+                description={
+                  isAuthenticated
+                    ? 'The Admin Governance Panel is restricted to verified Almodear administrators and authorized delegates.'
+                    : 'Please sign in with an authorized administrator Google account to manage verification, fraud freezes, rates, and mock data.'
+                }
+                actionLabel={isAuthenticated ? 'Return to Map' : 'Sign in with Google'}
+                onSignInClick={() =>
+                  isAuthenticated
+                    ? setActiveSection('map')
+                    : openAuthGate('access administrator controls')
+                }
+              />
+            )
           )}
         </main>
       </div>
@@ -1537,19 +1749,33 @@ export default function App() {
       />
 
       {/* Saved Batch Payment Modal */}
-      {batchModalOpen && (
+      {isAuthenticated && batchModalOpen && (
         <BatchPaymentModal
           open={batchModalOpen}
           onClose={() => setBatchModalOpen(false)}
           currentUser={currentUser}
           allUsers={users}
           presets={batchPresets}
-          onSavePreset={(preset) => setBatchPresets((prev) => [preset, ...prev])}
+          onSavePreset={(preset) => {
+            if (!requireGoogleAuth('save batch payment presets')) return;
+            setBatchPresets((prev) => [preset, ...prev]);
+          }}
           onExecuteBatch={handleExecuteBatch}
           initialPresetName={batchModalInitial.name}
           initialRecipients={batchModalInitial.recipients}
         />
       )}
+
+      {/* Google Sign-In Required Modal */}
+      <GoogleAuthModal
+        open={authModalOpen}
+        actionLabel={authPromptAction}
+        busy={authBusy}
+        errorMessage={authModalError}
+        isFirebaseConfigured={isFirebaseConfigured}
+        onSignInWithGoogle={handleGoogleSignIn}
+        onClose={() => setAuthModalOpen(false)}
+      />
     </div>
   );
 }

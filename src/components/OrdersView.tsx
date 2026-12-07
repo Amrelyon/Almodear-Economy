@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckCircle2, Layers, Truck, XCircle } from 'lucide-react';
 import { SCOPE_LABELS } from '../lib/almodearFormula';
 import { LogisticsProvider, OrderRecord, UserProfile } from '../types/almodear';
+import { GuestViewOnlyCard } from './GoogleAuthModal';
 import { UserBadge } from './UserBadge';
 
 interface OrdersViewProps {
@@ -9,6 +10,8 @@ interface OrdersViewProps {
   logistics: LogisticsProvider[];
   currentUser: UserProfile;
   users: UserProfile[];
+  isAuthenticated?: boolean;
+  onRequireAuth?: (actionLabel?: string) => void;
   onUpdateOrder: (order: OrderRecord) => void;
   onSelectUser: (uid: string) => void;
   onOpenBatchModal: () => void;
@@ -19,6 +22,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   logistics,
   currentUser,
   users,
+  isAuthenticated = false,
+  onRequireAuth,
   onUpdateOrder,
   onSelectUser,
   onOpenBatchModal,
@@ -35,6 +40,16 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       if (lp.scope === 'city') return lp.country === order.country && lp.city === order.city;
       return lp.country === order.country && lp.city === order.city && lp.district === order.district;
     });
+
+  if (!isAuthenticated) {
+    return (
+      <GuestViewOnlyCard
+        title="Sign in with Google to Manage Orders & Deliveries"
+        description="Viewing personal orders, confirming service completion, managing installment/subscription plans, and dispatching batch payouts require Google Sign-In."
+        onSignInClick={() => onRequireAuth?.('view and manage your orders and batch payouts')}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">

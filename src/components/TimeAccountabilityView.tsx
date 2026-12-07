@@ -24,6 +24,8 @@ interface TimeAccountabilityViewProps {
   sessions: TimeSessionLog[];
   reports: ReportRecord[];
   config: PlatformConfig;
+  isAuthenticated?: boolean;
+  onRequireAuth?: (actionLabel?: string) => void;
   onUpdateUser: (user: UserProfile) => void;
   onLogSession: (session: TimeSessionLog) => void;
   onSubmitReport: (report: ReportRecord) => void;
@@ -37,6 +39,8 @@ export const TimeAccountabilityView: React.FC<TimeAccountabilityViewProps> = ({
   sessions,
   reports,
   config,
+  isAuthenticated = false,
+  onRequireAuth,
   onUpdateUser,
   onLogSession,
   onSubmitReport,
@@ -91,6 +95,10 @@ export const TimeAccountabilityView: React.FC<TimeAccountabilityViewProps> = ({
   const handleLogSession = (e: React.FormEvent) => {
     e.preventDefault();
     setSessionMsg('');
+    if (!isAuthenticated) {
+      onRequireAuth?.('log completed service time');
+      return;
+    }
     const client = users.find((u) => u.uid === clientUid);
     if (!client) return;
     if (client.uid === currentUser.uid || client.almUid === currentUser.almUid) {
@@ -123,6 +131,10 @@ export const TimeAccountabilityView: React.FC<TimeAccountabilityViewProps> = ({
 
   const handleReportSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      onRequireAuth?.('submit an excuse or witness statement');
+      return;
+    }
     if (!reportReason.trim()) return;
     const target = users.find((u) => u.uid === reportTargetUid) || currentUser;
     const rep: ReportRecord = {
@@ -146,6 +158,10 @@ export const TimeAccountabilityView: React.FC<TimeAccountabilityViewProps> = ({
   };
 
   const handlePayMonthlyPlatformFee = () => {
+    if (!isAuthenticated) {
+      onRequireAuth?.('pay the monthly platform fee');
+      return;
+    }
     const nextMonth = new Date();
     nextMonth.setMonth(nextMonth.getMonth() + 1);
     onUpdateUser({
@@ -167,10 +183,20 @@ export const TimeAccountabilityView: React.FC<TimeAccountabilityViewProps> = ({
 
         <button
           type="button"
-          onClick={() => onUpdateUser({ ...currentUser, isOnline: !currentUser.isOnline })}
+          onClick={() => {
+            if (!isAuthenticated) {
+              onRequireAuth?.('update your online availability');
+              return;
+            }
+            onUpdateUser({ ...currentUser, isOnline: !currentUser.isOnline });
+          }}
           className="px-4 py-2 rounded-xl border border-[#C5A45E]/50 bg-[#FAF6EC] dark:bg-[#2A261E] text-xs font-semibold inline-flex items-center gap-2"
         >
-          {currentUser.isOnline ? (
+          {!isAuthenticated ? (
+            <>
+              <ToggleLeft className="w-5 h-5" /> Sign in with Google to Go Online
+            </>
+          ) : currentUser.isOnline ? (
             <>
               <ToggleRight className="w-5 h-5 text-[#9E7B32]" /> Availability: Online (Go Offline)
             </>
@@ -182,7 +208,8 @@ export const TimeAccountabilityView: React.FC<TimeAccountabilityViewProps> = ({
         </button>
       </div>
 
-      {/* KPI Strip */}
+      {/* KPI Strip (visible when signed in) */}
+      {isAuthenticated && (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="rounded-2xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] p-4 space-y-1">
           <div className="text-xs text-neutral-600 dark:text-neutral-300">Available / Served</div>
@@ -238,6 +265,7 @@ export const TimeAccountabilityView: React.FC<TimeAccountabilityViewProps> = ({
           </button>
         </div>
       </div>
+      )}
 
       {/* Live ALMODEAR HOUR VALUE (HV) Formula */}
       <div className="rounded-2xl border border-[#C5A45E]/40 bg-white dark:bg-[#232323] p-5 space-y-4">
@@ -403,7 +431,7 @@ export const TimeAccountabilityView: React.FC<TimeAccountabilityViewProps> = ({
             type="submit"
             className="px-4 py-2 rounded-lg bg-[#9E7B32] text-white text-xs font-semibold hover:bg-[#846526]"
           >
-            Record Client Service Time
+            {isAuthenticated ? 'Record Client Service Time' : 'Sign in with Google to Record Time'}
           </button>
         </form>
 
@@ -456,7 +484,7 @@ export const TimeAccountabilityView: React.FC<TimeAccountabilityViewProps> = ({
             type="submit"
             className="px-4 py-2 rounded-lg bg-[#9E7B32] text-white text-xs font-semibold hover:bg-[#846526]"
           >
-            Submit Statement / Report
+            {isAuthenticated ? 'Submit Statement / Report' : 'Sign in with Google to Submit'}
           </button>
         </form>
       </div>

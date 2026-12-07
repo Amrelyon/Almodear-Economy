@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { BellOff, BellRing, Send } from 'lucide-react';
 import { DirectMessage, UserProfile } from '../types/almodear';
+import { GuestViewOnlyCard } from './GoogleAuthModal';
 import { UserBadge } from './UserBadge';
 
 interface MessagesViewProps {
@@ -8,6 +9,8 @@ interface MessagesViewProps {
   users: UserProfile[];
   messages: DirectMessage[];
   initialRecipientUid?: string | null;
+  isAuthenticated?: boolean;
+  onRequireAuth?: (actionLabel?: string) => void;
   onSendMessage: (msg: DirectMessage) => void;
   onToggleMute: (targetUid: string) => void;
   onSelectUser: (uid: string) => void;
@@ -18,6 +21,8 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   users,
   messages,
   initialRecipientUid,
+  isAuthenticated = false,
+  onRequireAuth,
   onSendMessage,
   onToggleMute,
   onSelectUser,
@@ -68,6 +73,10 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      onRequireAuth?.('send direct messages');
+      return;
+    }
     if (!text.trim() || !activePeer) return;
     onSendMessage({
       id: `dm-${Date.now()}`,
@@ -160,7 +169,15 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
 
         {/* Thread */}
         <div className="lg:col-span-7 rounded-2xl border border-[#C5A45E]/40 bg-white dark:bg-[#232323] p-5 flex flex-col justify-between min-h-[420px]">
-          {activePeer ? (
+          {!isAuthenticated ? (
+            <div className="my-auto">
+              <GuestViewOnlyCard
+                title="Sign in with Google to Message Members"
+                description="You can browse and search the member directory on the left without logging in. Sign in with Google to open private direct messages."
+                onSignInClick={() => onRequireAuth?.('send direct messages')}
+              />
+            </div>
+          ) : activePeer ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#C5A45E]/25 pb-3">
                 <UserBadge

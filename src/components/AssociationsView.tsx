@@ -4,6 +4,8 @@ import {
   Coins,
   FileText,
   FolderPlus,
+  Lock,
+  LogIn,
   MessageSquare,
   Plus,
   ThumbsDown,
@@ -28,6 +30,8 @@ interface AssociationsViewProps {
   associations: Association[];
   currentUser: UserProfile;
   users: UserProfile[];
+  isAuthenticated?: boolean;
+  onRequireAuth?: (actionLabel?: string) => void;
   onCreateAssociation: (assoc: Association) => void;
   onUpdateAssociation: (assoc: Association) => void;
   onSelectUser: (uid: string) => void;
@@ -41,6 +45,8 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
   associations,
   currentUser,
   users,
+  isAuthenticated = false,
+  onRequireAuth,
   onCreateAssociation,
   onUpdateAssociation,
   onSelectUser,
@@ -96,6 +102,10 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
 
   const handleCreateAssoc = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      onRequireAuth?.('create an association');
+      return;
+    }
     if (!newAssocName.trim()) return;
     const created: Association = {
       id: `assoc-${Date.now().toString().slice(-4)}`,
@@ -143,6 +153,10 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
   }
 
   const handleVoteLeader = (candidateUid: string) => {
+    if (!isAuthenticated) {
+      onRequireAuth?.('vote for association leadership');
+      return;
+    }
     const updatedMembers = assoc.members.map((m) =>
       m.uid === currentUser.uid ? { ...m, votedLeaderUid: candidateUid } : m
     );
@@ -170,6 +184,10 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
   };
 
   const handleRequestJoin = () => {
+    if (!isAuthenticated) {
+      onRequireAuth?.('request to join an association');
+      return;
+    }
     if (myMembership) return;
     onUpdateAssociation({
       ...assoc,
@@ -192,6 +210,10 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
   };
 
   const handleLeave = () => {
+    if (!isAuthenticated) {
+      onRequireAuth?.('leave an association');
+      return;
+    }
     onUpdateAssociation({
       ...assoc,
       members: assoc.members.filter((m) => m.uid !== currentUser.uid),
@@ -199,6 +221,10 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
   };
 
   const handleApproveMember = (uid: string) => {
+    if (!isAuthenticated) {
+      onRequireAuth?.('approve association members');
+      return;
+    }
     onUpdateAssociation({
       ...assoc,
       members: assoc.members.map((m) =>
@@ -209,6 +235,10 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
 
   const handleAddProject = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      onRequireAuth?.('create association projects and functions');
+      return;
+    }
     if (!newProjectTitle.trim()) return;
     const prj = {
       id: `prj-${Date.now().toString().slice(-4)}`,
@@ -224,6 +254,10 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
   };
 
   const handleAddDraftStep = () => {
+    if (!isAuthenticated) {
+      onRequireAuth?.('add guide steps');
+      return;
+    }
     if (!stepTitle.trim()) return;
     setDraftSteps((prev) => [
       ...prev,
@@ -245,6 +279,10 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
 
   const handleCreateGuide = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      onRequireAuth?.('publish a project execution guide');
+      return;
+    }
     const prjId = guideProjectId || assoc.projects[0]?.id;
     if (!prjId || !guideTitle.trim() || draftSteps.length === 0) return;
     const newGuide: ProjectGuide = {
@@ -269,6 +307,10 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
   };
 
   const updateGuide = (guideId: string, updater: (g: ProjectGuide) => ProjectGuide) => {
+    if (!isAuthenticated) {
+      onRequireAuth?.('interact with or update execution guides');
+      return;
+    }
     onUpdateAssociation({
       ...assoc,
       guides: assoc.guides.map((g) => (g.id === guideId ? updater(g) : g)),
@@ -283,6 +325,10 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
   });
 
   const handleAssignScopeLeader = (user: UserProfile) => {
+    if (!isAuthenticated) {
+      onRequireAuth?.('appoint area scope leaders');
+      return;
+    }
     const exists = assoc.members.some((m) => m.uid === user.uid);
     const updatedMembers = exists
       ? assoc.members.map((m) =>
@@ -311,6 +357,10 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
 
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      onRequireAuth?.('post in association chat or create polls');
+      return;
+    }
     if (!chatText.trim() && !pollQuestion.trim()) return;
     const msg: AssociationChatMessage = {
       id: `amsg-${Date.now()}`,
@@ -339,6 +389,10 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
   };
 
   const handlePollVote = (msgId: string, optionId: string) => {
+    if (!isAuthenticated) {
+      onRequireAuth?.('vote in association polls');
+      return;
+    }
     onUpdateAssociation({
       ...assoc,
       messages: assoc.messages.map((m) => {
@@ -382,32 +436,50 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
         )}
       </div>
 
-      {/* Create New Association */}
-      <form
-        onSubmit={handleCreateAssoc}
-        className="rounded-2xl border border-[#C5A45E]/35 bg-[#FAF6EC] dark:bg-[#2A261E] p-4 grid grid-cols-1 md:grid-cols-3 gap-3 items-center"
-      >
-        <input
-          type="text"
-          value={newAssocName}
-          onChange={(e) => setNewAssocName(e.target.value)}
-          placeholder="New Association Name"
-          className="h-10 px-3 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#1B1B1B] text-sm"
-        />
-        <input
-          type="text"
-          value={newAssocDesc}
-          onChange={(e) => setNewAssocDesc(e.target.value)}
-          placeholder="Mission & area description"
-          className="h-10 px-3 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#1B1B1B] text-sm"
-        />
-        <button
-          type="submit"
-          className="h-10 px-4 rounded-lg bg-[#9E7B32] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#846526]"
+      {/* Create New Association or Guest Sign-In Gate */}
+      {isAuthenticated ? (
+        <form
+          onSubmit={handleCreateAssoc}
+          className="rounded-2xl border border-[#C5A45E]/35 bg-[#FAF6EC] dark:bg-[#2A261E] p-4 grid grid-cols-1 md:grid-cols-3 gap-3 items-center"
         >
-          <Plus className="w-4 h-4" /> Create Association
-        </button>
-      </form>
+          <input
+            type="text"
+            value={newAssocName}
+            onChange={(e) => setNewAssocName(e.target.value)}
+            placeholder="New Association Name"
+            className="h-10 px-3 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#1B1B1B] text-sm"
+          />
+          <input
+            type="text"
+            value={newAssocDesc}
+            onChange={(e) => setNewAssocDesc(e.target.value)}
+            placeholder="Mission & area description"
+            className="h-10 px-3 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#1B1B1B] text-sm"
+          />
+          <button
+            type="submit"
+            className="h-10 px-4 rounded-lg bg-[#9E7B32] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#846526]"
+          >
+            <Plus className="w-4 h-4" /> Create Association
+          </button>
+        </form>
+      ) : (
+        <div className="rounded-2xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs">
+            <Lock className="w-4 h-4 text-[#9E7B32] shrink-0" />
+            <span>
+              <strong>View-Only Guest Mode:</strong> Browse associations, profit breakdowns, guides, and scope chat. Sign in with Google to join, vote, create projects, or post.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onRequireAuth?.('participate in associations')}
+            className="h-9 px-3.5 rounded-lg bg-[#9E7B32] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#846526] shrink-0"
+          >
+            <LogIn className="w-3.5 h-3.5" /> Sign in with Google
+          </button>
+        </div>
+      )}
 
       {!assoc ? (
         <div className="p-8 rounded-2xl border border-dashed border-[#C5A45E]/45 text-center text-sm text-neutral-500">
@@ -576,6 +648,7 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
       {/* TAB 2: Projects -> Functions -> Step-by-Step Guides */}
       {tab === 'projects' && (
         <div className="space-y-6">
+          {isAuthenticated && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <form
               onSubmit={handleAddProject}
@@ -717,6 +790,7 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
               </button>
             </form>
           </div>
+          )}
 
           {/* Guides List */}
           <div className="space-y-4">
@@ -893,6 +967,7 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
                         <strong>{cm.authorName}</strong> ({cm.authorAlmUid}): {cm.text}
                       </div>
                     ))}
+                    {isAuthenticated ? (
                     <div className="flex gap-2">
                       <input
                         type="text"
@@ -928,6 +1003,15 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
                         Reply
                       </button>
                     </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onRequireAuth?.('comment on association guides')}
+                        className="text-[11px] font-semibold text-[#8A6924] dark:text-[#E7C87E] hover:underline inline-flex items-center gap-1"
+                      >
+                        <LogIn className="w-3 h-3" /> Sign in with Google to comment or vote on guides
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -1067,6 +1151,7 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
             ))}
           </div>
 
+          {isAuthenticated ? (
           <form onSubmit={handleSendChat} className="space-y-2.5 pt-2 border-t border-[#C5A45E]/25">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
               <input
@@ -1131,6 +1216,21 @@ export const AssociationsView: React.FC<AssociationsViewProps> = ({
               </div>
             </div>
           </form>
+          ) : (
+            <div className="pt-3 border-t border-[#C5A45E]/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-neutral-600 dark:text-neutral-300 inline-flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 text-[#9E7B32]" />
+                Sign in with Google to broadcast in scope chat, create polls, or cast votes.
+              </span>
+              <button
+                type="button"
+                onClick={() => onRequireAuth?.('participate in association chat and polls')}
+                className="px-3.5 h-8 rounded-lg bg-[#9E7B32] text-white font-semibold inline-flex items-center gap-1.5"
+              >
+                <LogIn className="w-3.5 h-3.5" /> Sign in with Google
+              </button>
+            </div>
+          )}
         </div>
       )}
         </>

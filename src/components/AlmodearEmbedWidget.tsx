@@ -5,6 +5,8 @@ import {
   CheckCircle2,
   Clock,
   Compass,
+  Lock,
+  LogIn,
   MapPin,
   Radio,
   ShoppingBag,
@@ -116,6 +118,8 @@ interface AlmodearEmbedWidgetProps {
   selectedServices?: AlmodearServiceId[];
   buttonLabel?: string;
   defaultOpen?: boolean;
+  isAuthenticated?: boolean;
+  onRequireAuth?: (actionLabel?: string) => void;
   onApiTriggered?: () => void;
   standalone?: boolean;
 }
@@ -130,6 +134,8 @@ export const AlmodearEmbedWidget: React.FC<AlmodearEmbedWidgetProps> = ({
   selectedServices,
   buttonLabel = 'Pay & Deal with Almodear',
   defaultOpen = false,
+  isAuthenticated = false,
+  onRequireAuth,
   onApiTriggered,
   standalone = false,
 }) => {
@@ -203,6 +209,14 @@ export const AlmodearEmbedWidget: React.FC<AlmodearEmbedWidgetProps> = ({
     payload: Record<string, unknown>,
     friendlyOkPrefix: string
   ) => {
+    if (!isAuthenticated) {
+      setWidgetStatus({
+        ok: false,
+        text: 'Google Sign-In is required to participate or confirm payments in Almodear.',
+      });
+      onRequireAuth?.('execute payments or service actions through the Almodear Widget');
+      return;
+    }
     setBusy(true);
     setWidgetStatus(null);
     const result = await executeAlmodearWidgetApi(endpoint, payload);
@@ -298,6 +312,26 @@ export const AlmodearEmbedWidget: React.FC<AlmodearEmbedWidgetProps> = ({
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {!isAuthenticated && (
+            <div className="px-4 py-2.5 border-b border-[#C5A45E]/30 bg-[#FAF6EC]/85 dark:bg-[#2A261E]/85 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 text-neutral-700 dark:text-neutral-200">
+                <Lock className="w-3.5 h-3.5 text-[#9E7B32] shrink-0" />
+                View-Only Preview · Sign in with Google to confirm actions.
+              </span>
+              {onRequireAuth && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onRequireAuth('execute payments or service actions through the Almodear Widget')
+                  }
+                  className="px-2.5 py-1 rounded-md bg-[#9E7B32] text-white font-semibold inline-flex items-center gap-1 hover:bg-[#846526]"
+                >
+                  <LogIn className="w-3 h-3" /> Sign in
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Simple Two-UID Dealing Inputs */}
           <div className="px-4 py-3 border-b border-[#C5A45E]/20 bg-neutral-50/70 dark:bg-[#1B1B1B]/70 grid grid-cols-1 sm:grid-cols-2 gap-2.5">

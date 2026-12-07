@@ -9,6 +9,8 @@ interface LogisticsViewProps {
   orders: OrderRecord[];
   currentUser: UserProfile;
   users: UserProfile[];
+  isAuthenticated?: boolean;
+  onRequireAuth?: (actionLabel?: string) => void;
   onAddProvider: (lp: LogisticsProvider) => void;
   onUpdateOrder: (order: OrderRecord) => void;
   onSelectUser: (uid: string) => void;
@@ -19,6 +21,8 @@ export const LogisticsView: React.FC<LogisticsViewProps> = ({
   orders,
   currentUser,
   users,
+  isAuthenticated = false,
+  onRequireAuth,
   onAddProvider,
   onUpdateOrder,
   onSelectUser,
@@ -31,6 +35,10 @@ export const LogisticsView: React.FC<LogisticsViewProps> = ({
 
   const handleRegister = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      onRequireAuth?.('register a delivery capability');
+      return;
+    }
     if (!name.trim()) return;
     onAddProvider({
       id: `log-${Date.now().toString().slice(-4)}`,
@@ -61,6 +69,23 @@ export const LogisticsView: React.FC<LogisticsViewProps> = ({
         </p>
       </div>
 
+      {!isAuthenticated ? (
+        <div className="rounded-2xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold">Sign in with Google to Register Delivery Services</h2>
+            <p className="text-xs text-neutral-600 dark:text-neutral-300 mt-0.5">
+              You can view registered couriers and active delivery routes below without logging in.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onRequireAuth?.('register as a delivery provider')}
+            className="px-4 py-2 rounded-lg bg-[#9E7B32] text-white text-xs font-semibold hover:bg-[#846526]"
+          >
+            Sign in with Google
+          </button>
+        </div>
+      ) : (
       <form
         onSubmit={handleRegister}
         className="rounded-2xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] p-5 space-y-3"
@@ -120,6 +145,7 @@ export const LogisticsView: React.FC<LogisticsViewProps> = ({
           </button>
         </div>
       </form>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="space-y-3">
@@ -181,7 +207,7 @@ export const LogisticsView: React.FC<LogisticsViewProps> = ({
                 <div className="text-xs text-neutral-600 dark:text-neutral-300">
                   Courier: {ord.deliveryProviderName} ({ord.deliveryPriceHours}h) · To: {ord.buyerName} ({ord.city})
                 </div>
-                {ord.deliveryStatus !== 'delivered_confirmed' && (
+                {isAuthenticated && ord.deliveryStatus !== 'delivered_confirmed' && (
                   <button
                     type="button"
                     onClick={() =>

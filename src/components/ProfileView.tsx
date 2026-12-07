@@ -2,11 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Camera, Eye, EyeOff, MapPin, Plus, Save, ShieldCheck, Trash2, Video } from 'lucide-react';
 import { getUserNetHours, getUserSpendableUsd, summarizeDailyLedger } from '../lib/almodearFormula';
 import { MediaType, UserProfile, WealthSuccessor } from '../types/almodear';
+import { GuestViewOnlyCard } from './GoogleAuthModal';
 import { PinLocationPicker } from './PinLocationPicker';
 
 interface ProfileViewProps {
   currentUser: UserProfile;
   isDark?: boolean;
+  isAuthenticated?: boolean;
+  onRequireAuth?: (actionLabel?: string) => void;
   myListingsCount?: number;
   onUpdateUser: (user: UserProfile) => void;
   onSyncPinToMyListings?: (
@@ -21,6 +24,8 @@ interface ProfileViewProps {
 export const ProfileView: React.FC<ProfileViewProps> = ({
   currentUser,
   isDark = false,
+  isAuthenticated = false,
+  onRequireAuth,
   myListingsCount = 0,
   onUpdateUser,
   onSyncPinToMyListings,
@@ -160,6 +165,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setSuccessorInput('');
     setSuccessorName('');
   };
+
+  if (!isAuthenticated) {
+    return (
+      <GuestViewOnlyCard
+        title="Sign in with Google to Access Your Profile"
+        description="Managing your profile, pinning your personal location, capturing live camera identity snapshots, and configuring wealth successors require signing in with Google."
+        onSignInClick={() => onRequireAuth?.('access and edit your Profile & Map Pin')}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">

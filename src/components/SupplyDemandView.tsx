@@ -26,6 +26,8 @@ interface SupplyDemandViewProps {
   users: UserProfile[];
   config: PlatformConfig;
   isDark?: boolean;
+  isAuthenticated?: boolean;
+  onRequireAuth?: (actionLabel?: string) => void;
   onAddListing: (listing: MarketListing) => void;
   onUpdateListing: (listing: MarketListing) => void;
   onSelectUser: (uid: string) => void;
@@ -37,6 +39,8 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
   users,
   config,
   isDark = false,
+  isAuthenticated = false,
+  onRequireAuth,
   onAddListing,
   onUpdateListing,
   onSelectUser,
@@ -107,6 +111,10 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAuthenticated) {
+      onRequireAuth?.('add or update Supply & Demand listings');
+      return;
+    }
     if (!title.trim()) return;
 
     const cleanCountry = country.trim() || currentUser.country;
@@ -281,7 +289,24 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
         </div>
       </div>
 
-      {/* Add / Edit Supply or Demand Form */}
+      {/* Add / Edit Supply or Demand Form (Google Sign-In required to post) */}
+      {!isAuthenticated ? (
+        <div className="rounded-2xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold">Sign in with Google to Add or Pin Listings</h2>
+            <p className="text-xs text-neutral-600 dark:text-neutral-300 mt-0.5">
+              You can view all Service, Product, and Job Supply &amp; Demand lists below without logging in. Sign in with Google to add yours or pin them on the map.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onRequireAuth?.('post and pin Supply & Demand listings')}
+            className="px-4 py-2 rounded-lg bg-[#9E7B32] text-white text-xs font-semibold hover:bg-[#846526]"
+          >
+            Sign in with Google
+          </button>
+        </div>
+      ) : (
       <form
         ref={formRef}
         onSubmit={handleSubmit}
@@ -522,6 +547,7 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
           </div>
         </div>
       </form>
+      )}
 
       {/* Two-Column Supply & Demand Lists */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

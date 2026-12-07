@@ -30,6 +30,7 @@ if (isFirebaseConfigured) {
 
 export { db, auth };
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {
   CREATE = 'create',

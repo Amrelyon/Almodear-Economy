@@ -6,6 +6,8 @@ import {
   Code2,
   Copy,
   LayoutTemplate,
+  Lock,
+  LogIn,
   Square,
 } from 'lucide-react';
 import { fetchAlmodearOperations } from '../lib/almodearApiClient';
@@ -29,6 +31,8 @@ interface ApiConsoleViewProps {
   listings: MarketListing[];
   orders: OrderRecord[];
   config: PlatformConfig;
+  isAuthenticated?: boolean;
+  onRequireAuth?: (actionLabel?: string) => void;
 }
 
 export const ApiConsoleView: React.FC<ApiConsoleViewProps> = ({
@@ -37,11 +41,15 @@ export const ApiConsoleView: React.FC<ApiConsoleViewProps> = ({
   listings,
   orders,
   config,
+  isAuthenticated = false,
+  onRequireAuth,
 }) => {
   const [operations, setOperations] = useState<ApiOperationRecord[]>([]);
   const [filterUid, setFilterUid] = useState('');
   const [sdkExpanded, setSdkExpanded] = useState(true);
-  const [widgetOwnerUid, setWidgetOwnerUid] = useState(currentUser.almUid);
+  const [widgetOwnerUid, setWidgetOwnerUid] = useState(
+    currentUser.almUid === 'GUEST' ? users[0]?.almUid || 'ALM-1' : currentUser.almUid
+  );
   const [widgetUidMode, setWidgetUidMode] = useState<WidgetUidMode>('owner_to_user');
   const [buttonLabel, setButtonLabel] = useState('Pay & Deal with Almodear');
   const [selectedServices, setSelectedServices] = useState<AlmodearServiceId[]>(
@@ -59,7 +67,7 @@ export const ApiConsoleView: React.FC<ApiConsoleViewProps> = ({
   }, [filterUid]);
 
   const widgetOwner =
-    users.find((u) => u.almUid === widgetOwnerUid) || currentUser;
+    users.find((u) => u.almUid === widgetOwnerUid) || users[0] || currentUser;
 
   const toggleService = (id: AlmodearServiceId) => {
     setSelectedServices((prev) => {
@@ -103,15 +111,43 @@ export const ApiConsoleView: React.FC<ApiConsoleViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-[#C5A45E]/30 pb-4">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Almodear General Embeddable Widget &amp; JS SDK
-        </h1>
-        <p className="text-sm text-neutral-600 dark:text-neutral-300">
-          One unified widget button and embeddable JS SDK for{' '}
-          <strong className="font-mono-num">{currentUser.almUid}</strong> ({currentUser.name}) — select the services you want, choose Your UID ↔ User UID or Any User ↔ Any User, and embed anywhere.
-        </p>
+      <div className="border-b border-[#C5A45E]/30 pb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            Almodear General Embeddable Widget &amp; JS SDK
+          </h1>
+          <p className="text-sm text-neutral-600 dark:text-neutral-300">
+            {isAuthenticated ? (
+              <>
+                One unified widget button and embeddable JS SDK for{' '}
+                <strong className="font-mono-num">{currentUser.almUid}</strong> ({currentUser.name}) — select the services you want, choose Your UID ↔ User UID or Any User ↔ Any User, and embed anywhere.
+              </>
+            ) : (
+              <>
+                Preview the Almodear Embeddable Widget button and JS SDK. Viewing is public; executing payments or service confirmations requires Google Sign-In.
+              </>
+            )}
+          </p>
+        </div>
+        {!isAuthenticated && (
+          <button
+            type="button"
+            onClick={() => onRequireAuth?.('execute Almodear Widget services')}
+            className="h-9 px-3.5 rounded-lg bg-[#9E7B32] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#846526]"
+          >
+            <LogIn className="w-3.5 h-3.5" /> Sign in with Google
+          </button>
+        )}
       </div>
+
+      {!isAuthenticated && (
+        <div className="rounded-xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] px-4 py-2.5 text-xs flex items-center gap-2">
+          <Lock className="w-4 h-4 text-[#9E7B32] shrink-0" />
+          <span>
+            Live test execution inside the widget requires signing in with Google so every UID deal is tied to a verified account.
+          </span>
+        </div>
+      )}
 
       {/* Unified General Embeddable Widget Button Builder */}
       <div className="rounded-2xl border border-[#C5A45E]/45 bg-[#FAF6EC]/70 dark:bg-[#2A261E]/70 p-5 space-y-5">
@@ -302,6 +338,8 @@ export const ApiConsoleView: React.FC<ApiConsoleViewProps> = ({
                 uidMode={widgetUidMode}
                 selectedServices={selectedServices}
                 buttonLabel={buttonLabel || 'Pay & Deal with Almodear'}
+                isAuthenticated={isAuthenticated}
+                onRequireAuth={onRequireAuth}
                 onApiTriggered={() => void fetchOperations()}
               />
             </div>

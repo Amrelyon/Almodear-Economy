@@ -131,6 +131,8 @@ interface MapExplorerProps {
   config: PlatformConfig;
   searchQuery: string;
   isDark: boolean;
+  isAuthenticated?: boolean;
+  onRequireAuth?: (actionLabel?: string) => void;
   onSelectUser: (uid: string) => void;
   onOpenMarketItem: (listing: MarketListing) => void;
   onUpdateUser: (user: UserProfile) => void;
@@ -144,6 +146,8 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
   config,
   searchQuery,
   isDark,
+  isAuthenticated = false,
+  onRequireAuth,
   onSelectUser,
   onOpenMarketItem,
   onUpdateUser,
@@ -203,6 +207,10 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
   };
 
   const commitPinUpdate = (target: 'profile' | string, nextLat: number, nextLng: number) => {
+    if (!isAuthenticated) {
+      onRequireAuth?.('pin or update locations on the map');
+      return;
+    }
     const roundedLat = Number(Math.max(-85, Math.min(85, nextLat)).toFixed(6));
     const roundedLng = Number(Math.max(-180, Math.min(180, nextLng)).toFixed(6));
 
@@ -342,7 +350,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
             disableDefaultUI={false}
             internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
             onClick={(e: MapMouseEvent) => {
-              if (!pinModeOpen || !clickToPlace) return;
+              if (!isAuthenticated || !pinModeOpen || !clickToPlace) return;
               const pos = e.detail.latLng;
               if (!pos) return;
               commitPinUpdate(resolvedPinTarget, pos.lat, pos.lng);
@@ -351,39 +359,41 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
           >
             <MapPanController target={panTarget} nonce={panNonce} />
 
-            {/* Current User's Profile Location Marker */}
-            <AdvancedMarker
-              position={{ lat: currentUser.lat, lng: currentUser.lng }}
-              zIndex={resolvedPinTarget === 'profile' && pinModeOpen ? 1250 : 60}
-              draggable={pinModeOpen}
-              onDragEnd={(e) => {
-                if (!e.latLng) return;
-                commitPinUpdate('profile', e.latLng.lat(), e.latLng.lng());
-              }}
-              onClick={() => {
-                setPinModeOpen(true);
-                setPinTarget('profile');
-                panToCoords(currentUser.lat, currentUser.lng);
-              }}
-            >
-              <div
-                className={`px-2.5 py-1.5 rounded-xl border-2 shadow-lg flex items-center gap-1.5 ${
-                  pinModeOpen ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-                } ${
-                  resolvedPinTarget === 'profile' && pinModeOpen
-                    ? 'bg-[#9E7B32] text-white border-white ring-2 ring-[#DFBE76]'
-                    : 'bg-black dark:bg-[#DFBE76] text-white dark:text-black border-[#C5A45E]'
-                }`}
+            {/* Current User's Profile Location Marker (Google authenticated users only) */}
+            {isAuthenticated && (
+              <AdvancedMarker
+                position={{ lat: currentUser.lat, lng: currentUser.lng }}
+                zIndex={resolvedPinTarget === 'profile' && pinModeOpen ? 1250 : 60}
+                draggable={pinModeOpen}
+                onDragEnd={(e) => {
+                  if (!e.latLng) return;
+                  commitPinUpdate('profile', e.latLng.lat(), e.latLng.lng());
+                }}
+                onClick={() => {
+                  setPinModeOpen(true);
+                  setPinTarget('profile');
+                  panToCoords(currentUser.lat, currentUser.lng);
+                }}
               >
-                <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                <span className="text-[11px] font-semibold whitespace-nowrap">
-                  My Pin ({currentUser.almUid})
-                </span>
-              </div>
-            </AdvancedMarker>
+                <div
+                  className={`px-2.5 py-1.5 rounded-xl border-2 shadow-lg flex items-center gap-1.5 ${
+                    pinModeOpen ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                  } ${
+                    resolvedPinTarget === 'profile' && pinModeOpen
+                      ? 'bg-[#9E7B32] text-white border-white ring-2 ring-[#DFBE76]'
+                      : 'bg-black dark:bg-[#DFBE76] text-white dark:text-black border-[#C5A45E]'
+                  }`}
+                >
+                  <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-[11px] font-semibold whitespace-nowrap">
+                    My Pin ({currentUser.almUid})
+                  </span>
+                </div>
+              </AdvancedMarker>
+            )}
 
             {filteredListings.map((item) => {
-              const isOwner = item.ownerUid === currentUser.uid;
+              const isOwner = isAuthenticated && item.ownerUid === currentUser.uid;
               return (
                 <PinMarker
                   key={item.id}
@@ -489,20 +499,30 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
         <button
           type="button"
           onClick={() => {
+            if (!isAuthenticated) {
+              onRequireAuth?.('pin or update locations on the map');
+              return;
+            }
             setPinModeOpen((v) => !v);
             setPinFeedback('');
           }}
           className={`h-10 px-3.5 rounded-xl border shadow-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
-            pinModeOpen
+            isAuthenticated && pinModeOpen
               ? 'bg-[#9E7B32] text-white border-[#9E7B32]'
               : 'bg-white/95 dark:bg-[#222222]/95 text-black dark:text-white border-[#C5A45E]/50 hover:border-[#9E7B32]'
           }`}
         >
           <MapPin className="w-3.5 h-3.5" />
-          <span>{pinModeOpen ? 'Pin Mode Active' : 'Pin / Update Location'}</span>
+          <span>
+            {!isAuthenticated
+              ? 'Sign in with Google to Pin'
+              : pinModeOpen
+              ? 'Pin Mode Active'
+              : 'Pin / Update Location'}
+          </span>
         </button>
 
-        {pinModeOpen && (
+        {isAuthenticated && pinModeOpen && (
           <div className="w-80 sm:w-96 rounded-2xl border border-[#C5A45E]/60 bg-white/95 dark:bg-[#222222]/95 backdrop-blur-md shadow-2xl p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-semibold inline-flex items-center gap-1.5">
@@ -744,49 +764,51 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
             </label>
 
             {/* Quick Pin Management for Current User */}
-            <div className="rounded-xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] p-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold inline-flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-[#9E7B32] dark:text-[#DFBE76]" />
-                  My Pins ({myListings.length + 1})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPinModeOpen(true);
-                    setPinTarget('profile');
-                    panToCoords(currentUser.lat, currentUser.lng);
-                  }}
-                  className="text-[11px] font-semibold text-[#8A6924] dark:text-[#E7C87E] hover:underline"
-                >
-                  Pin Profile
-                </button>
-              </div>
-              {myListings.length > 0 && (
-                <div className="space-y-1 max-h-28 overflow-y-auto pr-1">
-                  {myListings.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setPinModeOpen(true);
-                        setPinTarget(item.id);
-                        setClickToPlace(true);
-                        panToCoords(item.lat, item.lng);
-                      }}
-                      className="w-full text-left px-2 py-1.5 rounded-lg bg-white dark:bg-[#1B1B1B] border border-[#C5A45E]/30 hover:border-[#9E7B32] flex items-center justify-between gap-2 text-[11px]"
-                    >
-                      <span className="truncate font-medium">
-                        {item.itemNumber} · {item.title}
-                      </span>
-                      <span className="text-[#8A6924] dark:text-[#E7C87E] font-semibold shrink-0">
-                        Update Pin
-                      </span>
-                    </button>
-                  ))}
+            {isAuthenticated && (
+              <div className="rounded-xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold inline-flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-[#9E7B32] dark:text-[#DFBE76]" />
+                    My Pins ({myListings.length + 1})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPinModeOpen(true);
+                      setPinTarget('profile');
+                      panToCoords(currentUser.lat, currentUser.lng);
+                    }}
+                    className="text-[11px] font-semibold text-[#8A6924] dark:text-[#E7C87E] hover:underline"
+                  >
+                    Pin Profile
+                  </button>
                 </div>
-              )}
-            </div>
+                {myListings.length > 0 && (
+                  <div className="space-y-1 max-h-28 overflow-y-auto pr-1">
+                    {myListings.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setPinModeOpen(true);
+                          setPinTarget(item.id);
+                          setClickToPlace(true);
+                          panToCoords(item.lat, item.lng);
+                        }}
+                        className="w-full text-left px-2 py-1.5 rounded-lg bg-white dark:bg-[#1B1B1B] border border-[#C5A45E]/30 hover:border-[#9E7B32] flex items-center justify-between gap-2 text-[11px]"
+                      >
+                        <span className="truncate font-medium">
+                          {item.itemNumber} · {item.title}
+                        </span>
+                        <span className="text-[#8A6924] dark:text-[#E7C87E] font-semibold shrink-0">
+                          Update Pin
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Live Scope Hour Value Readout */}
             <div className="rounded-xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] p-3 space-y-1.5">
