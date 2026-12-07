@@ -1,0 +1,266 @@
+{
+  "entities": {
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public directory profile for an Almodear member without private PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "almUid": { "type": "string", "minLength": 5, "maxLength": 32, "pattern": "^ALM-[0-9]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "nationality": { "type": "string", "maxLength": 80 },
+        "country": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "isOnline": { "type": "boolean" },
+        "isVerified": { "type": "boolean" },
+        "isBlocked": { "type": "boolean" },
+        "frozenUntil": { "type": "string", "maxLength": 40 },
+        "serviceSummary": { "type": "string", "maxLength": 400 },
+        "adTitle": { "type": "string", "maxLength": 120 },
+        "adMediaUrl": { "type": "string", "maxLength": 500 },
+        "adMediaType": { "type": "string", "enum": ["image", "video", "none"] },
+        "availableHours": { "type": "number" },
+        "hoursServed": { "type": "number" },
+        "hoursReceived": { "type": "number" },
+        "clientsServedCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "almUid", "name", "country", "city", "district", "isOnline", "isVerified", "isBlocked", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Private PII, photo history log, wealth successors, and grant data strictly scoped to owner or admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "publicContact": { "type": "string", "maxLength": 200 },
+        "socialLinks": { "type": "string", "maxLength": 500 },
+        "absentMonthsLimit": { "type": "number" },
+        "photoCount": { "type": "number" },
+        "grantBalanceHours": { "type": "number" },
+        "monthlyFeePaidUntil": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Admin and delegated governance record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["super_admin", "delegate", "ceo"] },
+        "permissions": { "type": "array" },
+        "votedCeoUid": { "type": "string", "maxLength": 128 },
+        "successorEmail": { "type": "string", "maxLength": 200 },
+        "successorDurationMonths": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "role", "createdAt"]
+    },
+    "Listing": {
+      "title": "Listing",
+      "description": "Supply and demand item for services, products, or jobs across scopes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerAlmUid": { "type": "string", "maxLength": 32 },
+        "direction": { "type": "string", "enum": ["supply", "demand"] },
+        "kind": { "type": "string", "enum": ["service", "product", "job"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "scope": { "type": "string", "enum": ["district", "city", "country", "global"] },
+        "country": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "itemNumber": { "type": "string", "maxLength": 32 },
+        "inventory": { "type": "number" },
+        "salesCount": { "type": "number" },
+        "hoursCost": { "type": "number" },
+        "isAvailable": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "direction", "kind", "title", "scope", "hoursCost", "isAvailable", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Order placed against a listing item number with one-time, installment, or subscription mode.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemNumber": { "type": "string", "maxLength": 32 },
+        "itemTitle": { "type": "string", "maxLength": 140 },
+        "totalHours": { "type": "number" },
+        "paymentMode": { "type": "string", "enum": ["one_time", "installment", "subscription"] },
+        "status": { "type": "string", "enum": ["pending", "delivered", "completed", "cancelled"] },
+        "buyerConfirmed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "buyerUid", "sellerUid", "itemNumber", "totalHours", "paymentMode", "status", "createdAt", "updatedAt"]
+    },
+    "Association": {
+      "title": "Association",
+      "description": "Cooperative association with democratic leader election and scope management.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 600 },
+        "founderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "leaderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "totalProfitHours": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "founderUid", "leaderUid", "createdAt", "updatedAt"]
+    },
+    "ExchangeOffer": {
+      "title": "ExchangeOffer",
+      "description": "Peer-to-peer time value exchange offer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "buyerUid": { "type": "string", "maxLength": 128 },
+        "hoursAmount": { "type": "number" },
+        "askingUsd": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "buyer_committed", "seller_confirmed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "sellerUid", "hoursAmount", "askingUsd", "status", "createdAt", "updatedAt"]
+    },
+    "LogisticsProvider": {
+      "title": "LogisticsProvider",
+      "description": "Delivery capability registration for district, city, country, or global scope.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "scope": { "type": "string", "enum": ["district", "city", "country", "global"] },
+        "priceHours": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "name", "scope", "priceHours", "createdAt"]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Direct message between two Almodear users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "senderUid", "recipientUid", "text", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Misconduct report, excuse with evidence, or witness statement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["misconduct", "excuse", "witness"] },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reporterUid", "targetUid", "type", "reason", "status", "createdAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Admin-configurable hour equivalent rates and monthly platform fee.",
+      "type": "object",
+      "properties": {
+        "closedRateUsd": { "type": "number" },
+        "easyRateUsd": { "type": "number" },
+        "mediumRateUsd": { "type": "number" },
+        "hardRateUsd": { "type": "number" },
+        "monthlyPlatformFeeHours": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["closedRateUsd", "easyRateUsd", "mediumRateUsd", "hardRateUsd", "monthlyPlatformFeeHours", "updatedAt"]
+    },
+    "ApiOperationLog": {
+      "title": "ApiOperationLog",
+      "description": "Audit log for Almodear API operations indexed by user UID and name.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorAlmUid": { "type": "string", "maxLength": 32 },
+        "operation": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "operation", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/public_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public directory profiles for map pins, chat search, and profile inspection."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Owner/admin isolated PII, photo history, and wealth successors."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Admin and delegated governance roles."
+    },
+    "/platform_config/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Global Almodear hour equivalent and platform fee configuration."
+    },
+    "/listings/{listingId}": {
+      "schema": { "$ref": "#/entities/Listing" },
+      "description": "Service, product, and job supply/demand items."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Orders, installments, subscriptions, and delivery completions."
+    },
+    "/associations/{assocId}": {
+      "schema": { "$ref": "#/entities/Association" },
+      "description": "Associations and cooperative projects."
+    },
+    "/exchange_offers/{offerId}": {
+      "schema": { "$ref": "#/entities/ExchangeOffer" },
+      "description": "Peer-to-peer time value exchange listings."
+    },
+    "/logistics_providers/{providerId}": {
+      "schema": { "$ref": "#/entities/LogisticsProvider" },
+      "description": "Delivery capability providers by scope."
+    },
+    "/direct_messages/{msgId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Direct messages scoped to sender and recipient."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Misconduct reports, excuses, and witness statements."
+    },
+    "/api_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ApiOperationLog" },
+      "description": "API operation history logs."
+    }
+  }
+}

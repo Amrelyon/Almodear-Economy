@@ -1,0 +1,6 @@
+{
+  "name": "Almodear - Network Economy",
+  "description": "Almodear Network Economy: map-first community supply and demand network, time-backed hour valuation, P2P exchange, associations, logistics, and API.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
