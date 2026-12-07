@@ -1,19 +1,38 @@
-import React, { useRef, useState } from 'react';
-import { Camera, Eye, EyeOff, Plus, Save, ShieldCheck, Trash2, Video } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Camera, Eye, EyeOff, MapPin, Plus, Save, ShieldCheck, Trash2, Video } from 'lucide-react';
 import { getUserNetHours, getUserSpendableUsd, summarizeDailyLedger } from '../lib/almodearFormula';
 import { MediaType, UserProfile, WealthSuccessor } from '../types/almodear';
+import { PinLocationPicker } from './PinLocationPicker';
 
 interface ProfileViewProps {
   currentUser: UserProfile;
+  isDark?: boolean;
+  myListingsCount?: number;
   onUpdateUser: (user: UserProfile) => void;
+  onSyncPinToMyListings?: (
+    lat: number,
+    lng: number,
+    country: string,
+    city: string,
+    district: string
+  ) => void;
 }
 
-export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateUser }) => {
+export const ProfileView: React.FC<ProfileViewProps> = ({
+  currentUser,
+  isDark = false,
+  myListingsCount = 0,
+  onUpdateUser,
+  onSyncPinToMyListings,
+}) => {
   const [name, setName] = useState(currentUser.name);
   const [nationality, setNationality] = useState(currentUser.nationality);
   const [country, setCountry] = useState(currentUser.country);
   const [city, setCity] = useState(currentUser.city);
   const [district, setDistrict] = useState(currentUser.district);
+  const [lat, setLat] = useState(currentUser.lat);
+  const [lng, setLng] = useState(currentUser.lng);
+  const [syncListingsOnSave, setSyncListingsOnSave] = useState(false);
   const [publicContact, setPublicContact] = useState(currentUser.publicContact);
   const [socialLinks, setSocialLinks] = useState(currentUser.socialLinks);
   const [serviceSummary, setServiceSummary] = useState(currentUser.serviceSummary);
@@ -21,6 +40,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
   const [adMediaUrl, setAdMediaUrl] = useState(currentUser.adMediaUrl);
   const [adMediaType, setAdMediaType] = useState<MediaType>(currentUser.adMediaType);
   const [absentMonthsLimit, setAbsentMonthsLimit] = useState(currentUser.absentMonthsLimit);
+
+  useEffect(() => {
+    setLat(currentUser.lat);
+    setLng(currentUser.lng);
+    setCountry(currentUser.country);
+    setCity(currentUser.city);
+    setDistrict(currentUser.district);
+  }, [currentUser.lat, currentUser.lng, currentUser.country, currentUser.city, currentUser.district]);
 
   const [successorInput, setSuccessorInput] = useState('');
   const [successorName, setSuccessorName] = useState('');
@@ -88,13 +115,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanCountry = country.trim();
+    const cleanCity = city.trim();
+    const cleanDistrict = district.trim();
     onUpdateUser({
       ...currentUser,
       name: name.trim() || currentUser.name,
       nationality: nationality.trim(),
-      country: country.trim(),
-      city: city.trim(),
-      district: district.trim(),
+      country: cleanCountry,
+      city: cleanCity,
+      district: cleanDistrict,
+      lat,
+      lng,
       publicContact: publicContact.trim(),
       socialLinks: socialLinks.trim(),
       serviceSummary: serviceSummary.trim(),
@@ -103,7 +135,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
       adMediaType,
       absentMonthsLimit: Math.min(24, Math.max(1, Number(absentMonthsLimit))),
     });
-    setSavedNotice('Profile, Map Ad, and Wealth Succession settings saved.');
+    if (syncListingsOnSave && onSyncPinToMyListings) {
+      onSyncPinToMyListings(lat, lng, cleanCountry, cleanCity, cleanDistrict);
+    }
+    setSavedNotice(
+      syncListingsOnSave
+        ? 'Profile, Map Pin, and all of your Supply/Demand pins updated.'
+        : 'Profile, Map Pin, Map Ad, and Wealth Succession settings saved.'
+    );
   };
 
   const handleAddSuccessor = () => {
@@ -411,6 +450,55 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
           />
         </div>
 
+        {/* Interactive Profile Map Pin Picker */}
+        <PinLocationPicker
+          lat={lat}
+          lng={lng}
+          onChange={(nextLat, nextLng) => {
+            setLat(nextLat);
+            setLng(nextLng);
+          }}
+          isDark={isDark}
+          label="My Profile Map Pin & Coordinates"
+          helperText="Click on the map, drag the marker, or use GPS to set your profile pin. Saving updates your map marker immediately."
+        />
+
+        {onSyncPinToMyListings && (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border border-[#C5A45E]/35 bg-[#FAF6EC]/70 dark:bg-[#2A261E]/70">
+            <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={syncListingsOnSave}
+                onChange={(e) => setSyncListingsOnSave(e.target.checked)}
+                className="accent-[#9E7B32] w-4 h-4"
+              />
+              <span>
+                Also update map pin &amp; location across all my Supply/Demand listings ({myListingsCount}) when saving
+              </span>
+            </label>
+            <button
+              type="button"
+              disabled={myListingsCount === 0}
+              onClick={() => {
+                onUpdateUser({
+                  ...currentUser,
+                  country: country.trim(),
+                  city: city.trim(),
+                  district: district.trim(),
+                  lat,
+                  lng,
+                });
+                onSyncPinToMyListings(lat, lng, country.trim(), city.trim(), district.trim());
+                setSavedNotice(`Applied pin (${lat.toFixed(4)}, ${lng.toFixed(4)}) to your ${myListingsCount} listings.`);
+              }}
+              className="px-3 py-1.5 rounded-lg border border-[#9E7B32] text-[#8A6924] dark:text-[#E7C87E] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#9E7B32] hover:text-white transition-colors disabled:opacity-45"
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              Apply Pin to My Services Now
+            </button>
+          </div>
+        )}
+
         {savedNotice && (
           <div className="p-3 rounded-lg bg-[#FAF6EC] dark:bg-[#2A261E] border border-[#C5A45E]/40 text-xs font-medium">
             {savedNotice}
@@ -421,7 +509,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
           type="submit"
           className="px-5 py-2.5 rounded-lg bg-[#9E7B32] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#846526]"
         >
-          <Save className="w-4 h-4" /> Save Profile & Map Ad
+          <Save className="w-4 h-4" /> Save Profile, Pin &amp; Map Ad
         </button>
       </form>
 

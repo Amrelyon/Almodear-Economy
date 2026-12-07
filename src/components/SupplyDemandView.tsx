@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Edit3, Plus, ToggleLeft, ToggleRight } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Edit3, MapPin, Plus, ToggleLeft, ToggleRight } from 'lucide-react';
 import {
   calculateAlmodearHourValue,
   calculateHourValue,
@@ -17,6 +17,7 @@ import {
   ScopeLevel,
   UserProfile,
 } from '../types/almodear';
+import { PinLocationPicker } from './PinLocationPicker';
 import { UserBadge } from './UserBadge';
 
 interface SupplyDemandViewProps {
@@ -24,6 +25,7 @@ interface SupplyDemandViewProps {
   currentUser: UserProfile;
   users: UserProfile[];
   config: PlatformConfig;
+  isDark?: boolean;
   onAddListing: (listing: MarketListing) => void;
   onUpdateListing: (listing: MarketListing) => void;
   onSelectUser: (uid: string) => void;
@@ -34,6 +36,7 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
   currentUser,
   users,
   config,
+  isDark = false,
   onAddListing,
   onUpdateListing,
   onSelectUser,
@@ -47,6 +50,11 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
   const [description, setDescription] = useState('');
   const [specs, setSpecs] = useState('');
   const [scope, setScope] = useState<ScopeLevel>('district');
+  const [country, setCountry] = useState(currentUser.country);
+  const [city, setCity] = useState(currentUser.city);
+  const [district, setDistrict] = useState(currentUser.district);
+  const [lat, setLat] = useState(currentUser.lat);
+  const [lng, setLng] = useState(currentUser.lng);
   const [inventory, setInventory] = useState(5);
   const [hoursCost, setHoursCost] = useState(2);
   const [mediaUrl, setMediaUrl] = useState('');
@@ -56,6 +64,7 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
   const [allowSubscription, setAllowSubscription] = useState(false);
   const [subscriptionInterval, setSubscriptionInterval] = useState<'monthly' | 'yearly' | 'none'>('none');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
 
   const suggestions =
     kindTab === 'service'
@@ -88,9 +97,21 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
   );
   const hv = calculateAlmodearHourValue(listings, config, { kind: kindTab });
 
+  const resetPinAndMeta = () => {
+    setCountry(currentUser.country);
+    setCity(currentUser.city);
+    setDistrict(currentUser.district);
+    setLat(currentUser.lat);
+    setLng(currentUser.lng);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
+
+    const cleanCountry = country.trim() || currentUser.country;
+    const cleanCity = city.trim() || currentUser.city;
+    const cleanDistrict = district.trim() || currentUser.district;
 
     if (editingId) {
       const existing = listings.find((l) => l.id === editingId);
@@ -104,6 +125,11 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
           description: description.trim(),
           specs: specs.trim(),
           scope,
+          country: cleanCountry,
+          city: cleanCity,
+          district: cleanDistrict,
+          lat,
+          lng,
           inventory: Math.max(0, Number(inventory)),
           hoursCost: Math.max(0, Number(hoursCost)),
           mediaUrl: mediaUrl.trim(),
@@ -134,11 +160,11 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
         category: category.trim() || 'General',
         description: description.trim() || 'Community supply/demand listing.',
         scope,
-        country: currentUser.country,
-        city: currentUser.city,
-        district: currentUser.district,
-        lat: currentUser.lat + (Math.random() - 0.5) * 0.04,
-        lng: currentUser.lng + (Math.random() - 0.5) * 0.04,
+        country: cleanCountry,
+        city: cleanCity,
+        district: cleanDistrict,
+        lat,
+        lng,
         mediaUrl: mediaUrl.trim(),
         mediaType,
         specs: specs.trim() || 'Standard community delivery & quality assurance.',
@@ -163,6 +189,7 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
     setDescription('');
     setSpecs('');
     setMediaUrl('');
+    resetPinAndMeta();
   };
 
   const startEdit = (item: MarketListing) => {
@@ -174,6 +201,11 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
     setDescription(item.description);
     setSpecs(item.specs);
     setScope(item.scope);
+    setCountry(item.country);
+    setCity(item.city);
+    setDistrict(item.district);
+    setLat(item.lat);
+    setLng(item.lng);
     setInventory(item.inventory);
     setHoursCost(item.hoursCost);
     setMediaUrl(item.mediaUrl);
@@ -182,6 +214,7 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
     setMaxInstallments(item.maxInstallments);
     setAllowSubscription(item.allowSubscription);
     setSubscriptionInterval(item.subscriptionInterval);
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   return (
@@ -250,6 +283,7 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
 
       {/* Add / Edit Supply or Demand Form */}
       <form
+        ref={formRef}
         onSubmit={handleSubmit}
         className="rounded-2xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] p-5 space-y-4"
       >
@@ -367,6 +401,53 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
           </select>
         </div>
 
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="space-y-1">
+            <label className="text-xs font-medium">Pin Country</label>
+            <input
+              type="text"
+              value={country}
+              onChange={(e) => setCountry(e.target.value)}
+              placeholder="Country"
+              className="w-full h-10 px-3 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#1B1B1B] text-sm"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium">Pin City</label>
+            <input
+              type="text"
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              placeholder="City"
+              className="w-full h-10 px-3 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#1B1B1B] text-sm"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium">Pin District</label>
+            <input
+              type="text"
+              value={district}
+              onChange={(e) => setDistrict(e.target.value)}
+              placeholder="District"
+              className="w-full h-10 px-3 rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#1B1B1B] text-sm"
+            />
+          </div>
+        </div>
+
+        <PinLocationPicker
+          lat={lat}
+          lng={lng}
+          onChange={(nextLat, nextLng) => {
+            setLat(nextLat);
+            setLng(nextLng);
+          }}
+          isDark={isDark}
+          label="Service / Listing Map Pin"
+          helperText="Click on the map, drag the pin, or tap GPS to pin exactly where this service, product, or job is offered or needed."
+          profilePin={{ lat: currentUser.lat, lng: currentUser.lng, label: currentUser.city }}
+          heightClass="h-48"
+        />
+
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="flex flex-wrap items-center gap-4 text-xs">
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -418,7 +499,14 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
             {editingId && (
               <button
                 type="button"
-                onClick={() => setEditingId(null)}
+                onClick={() => {
+                  setEditingId(null);
+                  setTitle('');
+                  setDescription('');
+                  setSpecs('');
+                  setMediaUrl('');
+                  resetPinAndMeta();
+                }}
                 className="px-4 py-2 rounded-lg border border-neutral-400 text-xs font-medium"
               >
                 Cancel Edit
@@ -429,7 +517,7 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
               className="px-5 py-2 rounded-lg bg-[#9E7B32] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#846526]"
             >
               <Plus className="w-4 h-4" />
-              {editingId ? 'Save Item Changes' : 'Add to List & Generate Item #'}
+              {editingId ? 'Save Item & Pin Changes' : 'Add to List & Pin on Map'}
             </button>
           </div>
         </div>
@@ -470,6 +558,12 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
                     <p className="text-xs text-neutral-600 dark:text-neutral-300">
                       {item.specs || item.description}
                     </p>
+                    <div className="text-[11px] font-mono-num text-neutral-500 dark:text-neutral-400 inline-flex items-center gap-1">
+                      <MapPin className="w-3 h-3 text-[#9E7B32]" />
+                      <span>
+                        Pin: {item.lat.toFixed(4)}, {item.lng.toFixed(4)} ({item.district}, {item.country})
+                      </span>
+                    </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <UserBadge
                         uid={item.ownerUid}
@@ -504,7 +598,8 @@ export const SupplyDemandView: React.FC<SupplyDemandViewProps> = ({
                             onClick={() => startEdit(item)}
                             className="px-2.5 py-1.5 rounded-lg bg-[#9E7B32] text-white text-xs font-medium inline-flex items-center gap-1"
                           >
-                            <Edit3 className="w-3.5 h-3.5" /> Edit
+                            <MapPin className="w-3.5 h-3.5" />
+                            <Edit3 className="w-3.5 h-3.5" /> Edit &amp; Pin
                           </button>
                         </div>
                       )}

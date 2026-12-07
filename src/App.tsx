@@ -462,6 +462,29 @@ export default function App() {
     setListings((prev) => prev.map((l) => (l.id === listing.id ? listing : l)));
   };
 
+  const handleSyncProfilePinToListings = (
+    lat: number,
+    lng: number,
+    country: string,
+    city: string,
+    district: string
+  ) => {
+    setListings((prev) =>
+      prev.map((l) =>
+        l.ownerUid === currentUser.uid
+          ? {
+              ...l,
+              lat,
+              lng,
+              country: country || l.country,
+              city: city || l.city,
+              district: district || l.district,
+            }
+          : l
+      )
+    );
+  };
+
   const handlePlaceOrder = (order: OrderRecord, updatedInventory: number) => {
     setOrders((prev) => [order, ...prev]);
     setListings((prev) =>
@@ -1269,11 +1292,14 @@ export default function App() {
             <MapExplorer
               listings={listings}
               users={users}
+              currentUser={currentUser}
               config={config}
               searchQuery={searchQuery}
               isDark={isDark}
               onSelectUser={setProfileModalUid}
               onOpenMarketItem={handleOpenMarketItem}
+              onUpdateUser={handleUpdateUser}
+              onUpdateListing={handleUpdateListing}
             />
           )}
 
@@ -1294,10 +1320,12 @@ export default function App() {
 
           {activeSection === 'supply_demand' && (
             <SupplyDemandView
+              key={currentUser.uid}
               listings={listings}
               currentUser={currentUser}
               users={users}
               config={config}
+              isDark={isDark}
               onAddListing={handleAddListing}
               onUpdateListing={handleUpdateListing}
               onSelectUser={setProfileModalUid}
@@ -1386,7 +1414,10 @@ export default function App() {
             <ProfileView
               key={currentUser.uid}
               currentUser={currentUser}
+              isDark={isDark}
+              myListingsCount={listings.filter((l) => l.ownerUid === currentUser.uid).length}
               onUpdateUser={handleUpdateUser}
+              onSyncPinToMyListings={handleSyncProfilePinToListings}
             />
           )}
 
