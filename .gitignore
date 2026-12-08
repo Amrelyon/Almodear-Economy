@@ -9,3 +9,4 @@ coverage/
 firebase-applet-config.json
 .gmp_cache/
 DRAFT_firestore.rules
+.data/

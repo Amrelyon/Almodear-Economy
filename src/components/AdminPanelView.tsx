@@ -225,7 +225,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             className="accent-[#9E7B32]"
           />
           <span>
-            Simulate Admin Absent ({config.adminAbsent ? 'CEO / Successor Active' : 'Admin Active'})
+            Admin Governance Handover ({config.adminAbsent ? 'CEO / Successor Mode Active' : 'Root Admin Active'})
           </span>
         </label>
       </div>
@@ -639,15 +639,15 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         </div>
       </div>
 
-      {/* Mock Data Controls (Delete All Mock Data / Restore / Add Sample Batch) */}
+      {/* Network Sample Dataset Controls (Clear / Restore / Add Sample Batch) */}
       <div className="rounded-2xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold inline-flex items-center gap-2">
-              <Database className="w-4 h-4 text-[#9E7B32]" /> Platform Mock Data Management
+              <Database className="w-4 h-4 text-[#9E7B32]" /> Network Sample Dataset Controls
             </h2>
             <p className="text-xs text-neutral-600 dark:text-neutral-300">
-              Delete all seeded mock data for clean live production use, restore the default network dataset, or add new mock sample records.
+              Clear all sample seed data permanently from Firebase for a clean live economy, restore reference data, or append new sample records.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -656,11 +656,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               onClick={() => {
                 onAddMockSampleBatch();
                 setConfirmClearMock(false);
-                setAdminNotice('Added new sample mock member, market supply/demand items, and session log.');
+                setAdminNotice('Added new sample member, market supply/demand listings, and session log to Firebase.');
               }}
               className="px-3.5 py-2 rounded-lg bg-[#9E7B32] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#846526]"
             >
-              <PlusCircle className="w-3.5 h-3.5" /> Add Mock Data
+              <PlusCircle className="w-3.5 h-3.5" /> Add Sample Batch
             </button>
 
             <button
@@ -668,11 +668,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               onClick={() => {
                 onRestoreMockData();
                 setConfirmClearMock(false);
-                setAdminNotice('Restored full default Almodear mock dataset.');
+                setAdminNotice('Restored default reference dataset to Firebase.');
               }}
               className="px-3.5 py-2 rounded-lg border border-[#9E7B32] text-[#8A6924] dark:text-[#E7C87E] bg-white dark:bg-[#1B1B1B] text-xs font-semibold inline-flex items-center gap-1.5"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> Restore Default Mock Data
+              <RotateCcw className="w-3.5 h-3.5" /> Restore Default Dataset
             </button>
 
             {!confirmClearMock ? (
@@ -681,7 +681,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 onClick={() => setConfirmClearMock(true)}
                 className="px-3.5 py-2 rounded-lg border border-red-500/50 text-red-600 dark:text-red-400 bg-white dark:bg-[#1B1B1B] text-xs font-semibold inline-flex items-center gap-1.5"
               >
-                <Trash2 className="w-3.5 h-3.5" /> Delete All Mock Data
+                <Trash2 className="w-3.5 h-3.5" /> Clear All Sample Data
               </button>
             ) : (
               <div className="inline-flex items-center gap-2">
@@ -690,11 +690,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   onClick={() => {
                     onDeleteAllMockData();
                     setConfirmClearMock(false);
-                    setAdminNotice('All mock data removed. Only your active admin profile remains.');
+                    setAdminNotice('All sample data permanently cleared from Firebase. Only your active admin profile remains.');
                   }}
                   className="px-3.5 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold"
                 >
-                  Confirm Delete All
+                  Confirm Clear All
                 </button>
                 <button
                   type="button"

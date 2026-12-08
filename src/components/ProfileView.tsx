@@ -95,13 +95,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const captureLivePhoto = () => {
     const video = videoRef.current;
     if (!video) return;
+    const rawW = video.videoWidth || 320;
+    const rawH = video.videoHeight || 240;
+    const scale = Math.min(1, 420 / Math.max(rawW, rawH));
     const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth || 320;
-    canvas.height = video.videoHeight || 240;
+    canvas.width = Math.max(160, Math.round(rawW * scale));
+    canvas.height = Math.max(120, Math.round(rawH * scale));
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
     const entry = {
       id: `ph-${Date.now()}`,
       dataUrl,
@@ -111,11 +114,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     };
     onUpdateUser({
       ...currentUser,
-      avatarUrl: dataUrl,
       photoHistory: [entry, ...currentUser.photoHistory],
     });
     stopCamera();
-    setCameraStatus('Live camera photo captured and appended to your immutable Picture History Log.');
+    setCameraStatus('Live camera snapshot saved to your immutable Picture History Log.');
   };
 
   const handleSaveProfile = (e: React.FormEvent) => {

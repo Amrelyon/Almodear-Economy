@@ -26,7 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { AdminPanelView } from './components/AdminPanelView';
 import {
   ALMODEAR_WIDGET_SERVICES,
@@ -51,7 +51,8 @@ import { TimeAccountabilityView } from './components/TimeAccountabilityView';
 import { UserProfileModal } from './components/UserProfileModal';
 import {
   executeAlmodearWidgetApi,
-  syncStaticMockOperations,
+  getAuthHeaders,
+  syncStaticSampleOperations,
 } from './lib/almodearApiClient';
 import {
   appendLedgerToUser,
@@ -73,15 +74,35 @@ import {
 import {
   auth,
   db,
-  handleFirestoreError,
   isFirebaseConfigured,
-  OperationType,
   signInWithGooglePopup,
   signOutFirebase,
   testConnection,
 } from './lib/firebase';
 import {
+  clearAllFirestoreMockData,
+  decrementListingInventory,
+  loadAuthenticatedPrivateState,
+  loadPublicWorkspaceState,
+  persistAssociationTree,
+  persistBatchPreset,
+  persistDelegates,
+  persistDirectMessage,
+  persistExchangeOffer,
+  persistLedgerEntry,
+  persistListing,
+  persistLogisticsProvider,
+  persistOrder,
+  persistPlatformConfig,
+  persistReport,
+  persistTimeSession,
+  persistUserProfile,
+  seedFirestoreDataset,
+  SUPER_ADMIN_EMAIL,
+} from './lib/firestoreStore';
+import {
   AdminDelegate,
+  ApiOperationRecord,
   AppSection,
   Association,
   BatchPaymentPreset,
@@ -170,7 +191,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [logoFallback, setLogoFallback] = useState(false);
 
-  // Google Maps Demo Key Quota Exceeded banner state
+  // Google Maps Quota Exceeded banner state
   const [quotaBannerVisible, setQuotaBannerVisible] = useState(false);
 
   // Firebase Auth state (strictly Google login required for participation)
@@ -194,7 +215,9 @@ export default function App() {
   const [messages, setMessages] = useState<DirectMessage[]>(INITIAL_MESSAGES);
   const [batchPresets, setBatchPresets] = useState<BatchPaymentPreset[]>(INITIAL_BATCH_PRESETS);
   const [delegates, setDelegates] = useState<AdminDelegate[]>(INITIAL_DELEGATES);
+  const [apiLogs, setApiLogs] = useState<ApiOperationRecord[]>([]);
   const [config, setConfig] = useState<PlatformConfig>(INITIAL_CONFIG);
+  const [seedClearedFlag, setSeedClearedFlag] = useState(false);
 
   // Modals & Cross-view deep links
   const [profileModalUid, setProfileModalUid] = useState<string | null>(null);
@@ -247,182 +270,272 @@ export default function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
 
-  // Firebase Auth & Firestore profile sync
+  // Public Firestore workspace bootstrap (runs for both guests and signed-in users)
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const boot = await loadPublicWorkspaceState();
+        if (!boot || cancelled) return;
+        if (boot.config) {
+          setConfig(boot.config);
+        }
+        setSeedClearedFlag(boot.seedCleared);
+
+        const hasPersistedWorkspace =
+          boot.seedCleared ||
+          boot.seedInitialized ||
+          boot.profiles.length > 0 ||
+          boot.listings.length > 0 ||
+          boot.sessions.length > 0 ||
+          boot.associations.length > 0 ||
+          boot.exchangeOffers.length > 0 ||
+          boot.logistics.length > 0;
+
+        if (hasPersistedWorkspace) {
+          setUsers(boot.profiles);
+          if (boot.profiles.length > 0) {
+            setCurrentUserUid((prev) =>
+              boot.profiles.some((p) => p.uid === prev) ? prev : boot.profiles[0].uid
+            );
+          }
+          setListings(boot.listings);
+          setSessions(boot.sessions);
+          setAssociations(boot.associations);
+          setExchangeOffers(boot.exchangeOffers);
+          setLogistics(boot.logistics);
+          if (boot.seedCleared) {
+            setOrders([]);
+            setReports([]);
+            setMessages([]);
+            setBatchPresets([]);
+            setDelegates([]);
+          }
+        }
+      } catch {
+        // Keep graceful initial display if Firestore read fails before rules/connection settle
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Firebase Auth & live Firestore private/profile sync
   useEffect(() => {
     if (!isFirebaseConfigured || !auth || !db) return;
     const firestoreDb = db;
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser);
-      if (!fbUser) return;
+      if (!fbUser || fbUser.isAnonymous) return;
 
       await testConnection();
 
-      // Match existing demo account by email or provision Firestore user profile
-      const matched = users.find(
-        (u) => u.email.toLowerCase() === (fbUser.email || '').toLowerCase()
-      );
-      if (matched) {
-        setCurrentUserUid(matched.uid);
-      }
-
       const safeUid = fbUser.uid;
-      const profileRef = doc(firestoreDb, 'public_profiles', safeUid);
-      const privateRef = doc(firestoreDb, 'users_private', safeUid);
+      const emailLower = (fbUser.email || '').toLowerCase();
+      const isSuperAdmin = emailLower === SUPER_ADMIN_EMAIL;
 
       try {
+        // Refresh public workspace first so state matches persisted DB
+        const boot = await loadPublicWorkspaceState();
+        const isPersistedWorkspace = Boolean(
+          boot &&
+            (boot.seedCleared ||
+              boot.seedInitialized ||
+              boot.profiles.length > 0 ||
+              boot.listings.length > 0)
+        );
+        if (boot) {
+          if (boot.config) setConfig(boot.config);
+          setSeedClearedFlag(boot.seedCleared);
+          if (isPersistedWorkspace) {
+            setListings(boot.listings);
+            setSessions(boot.sessions);
+            setAssociations(boot.associations);
+            setExchangeOffers(boot.exchangeOffers);
+            setLogistics(boot.logistics);
+          }
+        }
+
+        const profileRef = doc(firestoreDb, 'public_profiles', safeUid);
         const snap = await getDoc(profileRef);
+
+        const existingProfiles =
+          boot && isPersistedWorkspace ? boot.profiles : INITIAL_USERS;
+        const usedNums = new Set(
+          existingProfiles
+            .map((p) => Number(p.almUid.replace('ALM-', '')))
+            .filter((n) => !Number.isNaN(n) && n > 0)
+        );
+        let candidateNum = 2;
+        while (usedNums.has(candidateNum)) candidateNum++;
+
+        let ownProfile: UserProfile;
         if (!snap.exists()) {
-          const nextNum = users.length + 1;
-          const newAlmUid = `ALM-${nextNum}`;
-          const displayName = (fbUser.displayName || fbUser.email?.split('@')[0] || 'Member').slice(0, 120);
+          const newAlmUid = isSuperAdmin && !existingProfiles.some((p) => p.uid !== 'u-alm-1' && p.almUid === 'ALM-1')
+            ? 'ALM-1'
+            : `ALM-${candidateNum}`;
+          const displayName = (
+            fbUser.displayName ||
+            (isSuperAdmin ? 'Amr El-Lyon' : fbUser.email?.split('@')[0]) ||
+            'Member'
+          ).slice(0, 120);
           const safePhoto =
             fbUser.photoURL && fbUser.photoURL.length <= 500 ? fbUser.photoURL : '';
 
-          await setDoc(profileRef, {
+          ownProfile = {
             uid: safeUid,
             almUid: newAlmUid,
             name: displayName,
+            email: fbUser.email || '',
             avatarUrl: safePhoto,
-            nationality: 'Global Citizen',
+            nationality: isSuperAdmin ? 'Egyptian' : 'Global Citizen',
             country: 'Egypt',
             city: 'Cairo',
-            district: 'Downtown',
-            lat: 30.0444,
-            lng: 31.2357,
+            district: isSuperAdmin ? 'Zamalek' : 'Downtown',
+            lat: isSuperAdmin ? 30.0609 : 30.0444,
+            lng: isSuperAdmin ? 31.2197 : 31.2357,
             isOnline: true,
-            isVerified: false,
+            isVerified: isSuperAdmin,
             isBlocked: false,
-            serviceSummary: 'Almodear Network Economy Member',
+            frozenUntil: null,
+            videoCallRequested: false,
+            hidePhotoLogFromPublic: false,
+            serviceSummary: isSuperAdmin
+              ? 'Almodear Root Network Architect & Super Admin'
+              : 'Almodear Network Economy Member',
+            publicContact: '',
+            socialLinks: '',
             adTitle: `${displayName} Services`,
             adMediaUrl: '',
             adMediaType: 'none',
+            dailyWorkingHours: 8,
             availableHours: 20,
             hoursServed: 0,
             hoursReceived: 0,
+            earnedUsdBalance: 0,
+            spentUsdBalance: 0,
+            dailyLedger: [],
             clientsServedCount: 0,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-
-          await setDoc(privateRef, {
-            userId: safeUid,
-            email: fbUser.email || `${safeUid}@almodear.network`,
-            publicContact: '',
-            socialLinks: '',
-            absentMonthsLimit: 12,
-            photoCount: 0,
+            idleMinutesWithoutRequests: 0,
+            vacationCreditHours: 0,
             grantBalanceHours: 0,
+            monthlyGrantHours: 0,
+            monthlyGrantUntil: null,
             monthlyFeePaidUntil: '2027-01-07',
-            updatedAt: serverTimestamp(),
-          });
-
-          if (!matched) {
-            const newProfile: UserProfile = {
-              uid: safeUid,
-              almUid: newAlmUid,
-              name: displayName,
-              email: fbUser.email || '',
-              avatarUrl: safePhoto,
-              nationality: 'Global Citizen',
-              country: 'Egypt',
-              city: 'Cairo',
-              district: 'Downtown',
-              lat: 30.0444,
-              lng: 31.2357,
-              isOnline: true,
-              isVerified: false,
-              isBlocked: false,
-              frozenUntil: null,
-              videoCallRequested: false,
-              hidePhotoLogFromPublic: false,
-              serviceSummary: 'Almodear Network Economy Member',
-              publicContact: '',
-              socialLinks: '',
-              adTitle: `${displayName} Services`,
-              adMediaUrl: '',
-              adMediaType: 'none',
-              dailyWorkingHours: 8,
-              availableHours: 20,
-              hoursServed: 0,
-              hoursReceived: 0,
-              earnedUsdBalance: 0,
-              spentUsdBalance: 0,
-              dailyLedger: [],
-              clientsServedCount: 0,
-              idleMinutesWithoutRequests: 0,
-              vacationCreditHours: 0,
-              grantBalanceHours: 0,
-              monthlyGrantHours: 0,
-              monthlyGrantUntil: null,
-              monthlyFeePaidUntil: '2027-01-07',
-              photoHistory: [],
-              wealthSuccessors: [],
-              absentMonthsLimit: 12,
-              mutedUserUids: [],
-            };
-            setUsers((prev) =>
-              prev.some((p) => p.uid === safeUid) ? prev : [...prev, newProfile]
-            );
-            setCurrentUserUid(safeUid);
-          }
+            photoHistory: [],
+            wealthSuccessors: [],
+            absentMonthsLimit: 12,
+            mutedUserUids: [],
+          };
+          await persistUserProfile(ownProfile, { actorUid: safeUid, isAdmin: isSuperAdmin });
         } else {
           const data = snap.data();
-          if (!matched) {
-            const loadedProfile: UserProfile = {
-              uid: safeUid,
-              almUid: String(data.almUid || `ALM-${users.length + 1}`),
-              name: String(data.name || fbUser.displayName || 'Member'),
-              email: fbUser.email || '',
-              avatarUrl: String(data.avatarUrl || ''),
-              nationality: String(data.nationality || 'Global Citizen'),
-              country: String(data.country || 'Egypt'),
-              city: String(data.city || 'Cairo'),
-              district: String(data.district || 'Downtown'),
-              lat: Number(data.lat ?? 30.0444),
-              lng: Number(data.lng ?? 31.2357),
-              isOnline: Boolean(data.isOnline ?? true),
-              isVerified: Boolean(data.isVerified ?? false),
-              isBlocked: Boolean(data.isBlocked ?? false),
-              frozenUntil: data.frozenUntil ? String(data.frozenUntil) : null,
-              videoCallRequested: false,
-              hidePhotoLogFromPublic: Boolean(data.hidePhotoLogFromPublic ?? false),
-              serviceSummary: String(data.serviceSummary || ''),
-              publicContact: '',
-              socialLinks: '',
-              adTitle: String(data.adTitle || ''),
-              adMediaUrl: String(data.adMediaUrl || ''),
-              adMediaType: (data.adMediaType as 'image' | 'video' | 'none') || 'none',
-              dailyWorkingHours: 8,
-              availableHours: Number(data.availableHours ?? 20),
-              hoursServed: Number(data.hoursServed ?? 0),
-              hoursReceived: Number(data.hoursReceived ?? 0),
-              earnedUsdBalance: Number(data.earnedUsdBalance ?? 0),
-              spentUsdBalance: Number(data.spentUsdBalance ?? 0),
-              dailyLedger: [],
-              clientsServedCount: Number(data.clientsServedCount ?? 0),
-              idleMinutesWithoutRequests: 0,
-              vacationCreditHours: 0,
-              grantBalanceHours: 0,
-              monthlyGrantHours: 0,
-              monthlyGrantUntil: null,
-              monthlyFeePaidUntil: '2027-01-07',
-              photoHistory: [],
-              wealthSuccessors: [],
-              absentMonthsLimit: 12,
-              mutedUserUids: [],
-            };
-            setUsers((prev) =>
-              prev.some((p) => p.uid === safeUid) ? prev : [...prev, loadedProfile]
-            );
-            setCurrentUserUid(safeUid);
+          ownProfile = {
+            uid: safeUid,
+            almUid: String(data.almUid || (isSuperAdmin ? 'ALM-1' : `ALM-${candidateNum}`)),
+            name: String(data.name || fbUser.displayName || 'Member'),
+            email: fbUser.email || '',
+            avatarUrl: String(data.avatarUrl || ''),
+            nationality: String(data.nationality || 'Global Citizen'),
+            country: String(data.country || 'Egypt'),
+            city: String(data.city || 'Cairo'),
+            district: String(data.district || 'Downtown'),
+            lat: Number(data.lat ?? 30.0444),
+            lng: Number(data.lng ?? 31.2357),
+            isOnline: Boolean(data.isOnline ?? true),
+            isVerified: Boolean(data.isVerified ?? isSuperAdmin),
+            isBlocked: Boolean(data.isBlocked ?? false),
+            frozenUntil: data.frozenUntil ? String(data.frozenUntil) : null,
+            videoCallRequested: Boolean(data.videoCallRequested ?? false),
+            hidePhotoLogFromPublic: Boolean(data.hidePhotoLogFromPublic ?? false),
+            serviceSummary: String(data.serviceSummary || ''),
+            publicContact: '',
+            socialLinks: '',
+            adTitle: String(data.adTitle || ''),
+            adMediaUrl: String(data.adMediaUrl || ''),
+            adMediaType: (data.adMediaType as 'image' | 'video' | 'none') || 'none',
+            dailyWorkingHours: Number(data.dailyWorkingHours ?? 8),
+            availableHours: Number(data.availableHours ?? 20),
+            hoursServed: Number(data.hoursServed ?? 0),
+            hoursReceived: Number(data.hoursReceived ?? 0),
+            earnedUsdBalance: Number(data.earnedUsdBalance ?? 0),
+            spentUsdBalance: Number(data.spentUsdBalance ?? 0),
+            dailyLedger: [],
+            clientsServedCount: Number(data.clientsServedCount ?? 0),
+            idleMinutesWithoutRequests: Number(data.idleMinutesWithoutRequests ?? 0),
+            vacationCreditHours: Number(data.vacationCreditHours ?? 0),
+            grantBalanceHours: 0,
+            monthlyGrantHours: 0,
+            monthlyGrantUntil: null,
+            monthlyFeePaidUntil: '2027-01-07',
+            photoHistory: [],
+            wealthSuccessors: [],
+            absentMonthsLimit: 12,
+            mutedUserUids: [],
+          };
+        }
+
+        const isDelegateAdmin = Boolean(
+          boot?.config?.adminAbsent && delegates.some((d) => d.uid === safeUid)
+        );
+        const priv = await loadAuthenticatedPrivateState(
+          safeUid,
+          fbUser.email || '',
+          isSuperAdmin || isDelegateAdmin
+        );
+
+        const mergePrivate = (p: UserProfile): UserProfile => {
+          const extra = priv.privateUsersByUid[p.uid];
+          return extra ? { ...p, ...extra } : p;
+        };
+
+        const mergedList = [...existingProfiles];
+        if (!isPersistedWorkspace && isSuperAdmin) {
+          // Avoid duplicate placeholder ALM-1 when live ALM-1 root profile initializes
+          const placeholderIdx = mergedList.findIndex((p) => p.uid === 'u-alm-1');
+          if (placeholderIdx !== -1) {
+            mergedList[placeholderIdx] = mergePrivate(ownProfile);
+          } else {
+            mergedList.unshift(mergePrivate(ownProfile));
+          }
+        } else {
+          const idx = mergedList.findIndex((p) => p.uid === safeUid);
+          if (idx === -1) {
+            mergedList.push(mergePrivate(ownProfile));
+          } else {
+            mergedList[idx] = mergePrivate(ownProfile);
           }
         }
-      } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.WRITE, `public_profiles/${safeUid}`);
-        } catch {
-          setAuthNotice('Signed in locally; Firestore sync deferred.');
+
+        setUsers(mergedList.map(mergePrivate));
+        setCurrentUserUid(safeUid);
+
+        if (isPersistedWorkspace || priv.orders.length > 0) {
+          setOrders(priv.orders);
         }
+        if (isPersistedWorkspace || priv.messages.length > 0) {
+          setMessages(priv.messages);
+        }
+        if (isPersistedWorkspace || priv.reports.length > 0) {
+          setReports(priv.reports);
+        }
+        if (isPersistedWorkspace || priv.batchPresets.length > 0) {
+          setBatchPresets(priv.batchPresets);
+        }
+        if ((isSuperAdmin || isDelegateAdmin) && (isPersistedWorkspace || priv.delegates.length > 0)) {
+          setDelegates(priv.delegates);
+        }
+        if (priv.apiLogs.length > 0) {
+          setApiLogs(priv.apiLogs);
+        }
+      } catch (err) {
+        setAuthNotice(
+          err instanceof Error && err.message.includes('PERMISSION_DENIED')
+            ? 'Signed in. Waiting for database permission alignment.'
+            : 'Signed in with Google.'
+        );
       }
     });
     return () => unsub();
@@ -502,53 +615,29 @@ export default function App() {
     await handleGoogleSignIn();
   };
 
-  // State Handlers (all strictly gated behind Google Sign-In)
+  // State Handlers (all strictly gated behind Google Sign-In & persisted to Firestore)
+  const actorUid = firebaseUser?.uid || currentUser.uid;
+
   const handleUpdateUser = async (updated: UserProfile) => {
     if (!requireGoogleAuth('update your profile or map pin')) return;
     setUsers((prev) => prev.map((u) => (u.uid === updated.uid ? updated : u)));
-
-    // Sync allowed profile fields to Firestore if authenticated as owner
-    if (isFirebaseConfigured && db && firebaseUser && firebaseUser.uid === updated.uid) {
-      try {
-        const safeAvatar =
-          updated.avatarUrl && updated.avatarUrl.length <= 500 ? updated.avatarUrl : '';
-        const safeAdUrl =
-          updated.adMediaUrl && updated.adMediaUrl.length <= 500 ? updated.adMediaUrl : '';
-        await setDoc(
-          doc(db, 'public_profiles', updated.uid),
-          {
-            name: updated.name.slice(0, 120),
-            avatarUrl: safeAvatar,
-            nationality: updated.nationality.slice(0, 80),
-            country: updated.country.slice(0, 80),
-            city: updated.city.slice(0, 80),
-            district: updated.district.slice(0, 80),
-            lat: updated.lat,
-            lng: updated.lng,
-            isOnline: updated.isOnline,
-            serviceSummary: updated.serviceSummary.slice(0, 400),
-            adTitle: updated.adTitle.slice(0, 120),
-            adMediaUrl: safeAdUrl,
-            adMediaType: updated.adMediaType,
-            availableHours: Math.max(0, updated.availableHours),
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-      } catch {
-        // Retain local update smoothly
-      }
+    try {
+      await persistUserProfile(updated, { actorUid, isAdmin: isAdminViewer });
+    } catch {
+      // Notice surfaced cleanly without dropping local responsiveness
     }
   };
 
   const handleAddListing = (listing: MarketListing) => {
     if (!requireGoogleAuth('post a new Supply or Demand listing')) return;
     setListings((prev) => [listing, ...prev]);
+    void persistListing(listing).catch(() => undefined);
   };
 
   const handleUpdateListing = (listing: MarketListing) => {
     if (!requireGoogleAuth('update a listing or its map pin')) return;
     setListings((prev) => prev.map((l) => (l.id === listing.id ? listing : l)));
+    void persistListing(listing).catch(() => undefined);
   };
 
   const handleSyncProfilePinToListings = (
@@ -559,36 +648,53 @@ export default function App() {
     district: string
   ) => {
     if (!requireGoogleAuth('sync your map pin to your listings')) return;
+    const updatedOwned: MarketListing[] = [];
     setListings((prev) =>
-      prev.map((l) =>
-        l.ownerUid === currentUser.uid
-          ? {
-              ...l,
-              lat,
-              lng,
-              country: country || l.country,
-              city: city || l.city,
-              district: district || l.district,
-            }
-          : l
-      )
+      prev.map((l) => {
+        if (l.ownerUid !== currentUser.uid) return l;
+        const nextL: MarketListing = {
+          ...l,
+          lat,
+          lng,
+          country: country || l.country,
+          city: city || l.city,
+          district: district || l.district,
+        };
+        updatedOwned.push(nextL);
+        return nextL;
+      })
     );
+    for (const l of updatedOwned) {
+      void persistListing(l).catch(() => undefined);
+    }
   };
 
   const handlePlaceOrder = (order: OrderRecord, updatedInventory: number) => {
     if (!requireGoogleAuth('place a market order')) return;
+    const targetListing = listings.find((l) => l.id === order.listingId);
+    const nextInventory = Math.max(0, updatedInventory);
+    const nextSales = (targetListing?.salesCount || 0) + order.quantity;
+
     setOrders((prev) => [order, ...prev]);
     setListings((prev) =>
       prev.map((l) =>
         l.id === order.listingId
           ? {
               ...l,
-              inventory: Math.max(0, updatedInventory),
+              inventory: nextInventory,
               salesCount: l.salesCount + order.quantity,
             }
           : l
       )
     );
+
+    void persistOrder(order, { actorUid, isAdmin: isAdminViewer }).catch(() => undefined);
+    if (targetListing) {
+      void decrementListingInventory(targetListing.id, nextInventory, nextSales).catch(
+        () => undefined
+      );
+    }
+
     // Record time & locked USD value immediately for one-time or first installment
     const dueNowHours =
       order.paymentMode === 'installment'
@@ -600,44 +706,71 @@ export default function App() {
         : order.totalUsdValue;
     const rateUsd = dueNowHours > 0 ? Number((dueNowUsd / dueNowHours).toFixed(2)) : 0;
 
-    const listing = listings.find((l) => l.id === order.listingId);
-    const scope = listing?.scope || 'city';
+    const scope = targetListing?.scope || 'city';
     const { serviceClass } = calculateAlmodearHourValue(listings, config);
 
     setUsers((prev) =>
       prev.map((u) => {
         if (u.uid === order.buyerUid) {
-          const updated = {
-            ...u,
-            hoursReceived: Number((u.hoursReceived + dueNowHours).toFixed(2)),
-          };
-          return appendLedgerToUser(updated, {
-            serviceTitle: `Market Purchase: ${order.itemTitle}`,
-            hoursDelta: -dueNowHours,
-            rateUsdAtTime: rateUsd,
-            hourClassAtTime: serviceClass,
-            lockedUsdDelta: -dueNowUsd,
-            scope,
-            counterpartyAlmUid: order.sellerAlmUid,
-            kind: 'spent',
-          });
+          const updated = appendLedgerToUser(
+            {
+              ...u,
+              hoursReceived: Number((u.hoursReceived + dueNowHours).toFixed(2)),
+            },
+            {
+              serviceTitle: `Market Purchase: ${order.itemTitle}`,
+              hoursDelta: -dueNowHours,
+              rateUsdAtTime: rateUsd,
+              hourClassAtTime: serviceClass,
+              lockedUsdDelta: -dueNowUsd,
+              scope,
+              counterpartyAlmUid: order.sellerAlmUid,
+              kind: 'spent',
+            }
+          );
+          if (isAdminViewer || u.uid === actorUid) {
+            void persistUserProfile(updated, { actorUid, isAdmin: isAdminViewer }).catch(
+              () => undefined
+            );
+            if (updated.dailyLedger[0]) {
+              void persistLedgerEntry(u.uid, updated.dailyLedger[0], {
+                actorUid,
+                isAdmin: isAdminViewer,
+              }).catch(() => undefined);
+            }
+          }
+          return updated;
         }
         if (u.uid === order.sellerUid) {
-          const updated = {
-            ...u,
-            hoursServed: Number((u.hoursServed + dueNowHours).toFixed(2)),
-            clientsServedCount: u.clientsServedCount + 1,
-          };
-          return appendLedgerToUser(updated, {
-            serviceTitle: `Market Sale: ${order.itemTitle}`,
-            hoursDelta: dueNowHours,
-            rateUsdAtTime: rateUsd,
-            hourClassAtTime: serviceClass,
-            lockedUsdDelta: dueNowUsd,
-            scope,
-            counterpartyAlmUid: order.buyerAlmUid,
-            kind: 'earned',
-          });
+          const updated = appendLedgerToUser(
+            {
+              ...u,
+              hoursServed: Number((u.hoursServed + dueNowHours).toFixed(2)),
+              clientsServedCount: u.clientsServedCount + 1,
+            },
+            {
+              serviceTitle: `Market Sale: ${order.itemTitle}`,
+              hoursDelta: dueNowHours,
+              rateUsdAtTime: rateUsd,
+              hourClassAtTime: serviceClass,
+              lockedUsdDelta: dueNowUsd,
+              scope,
+              counterpartyAlmUid: order.buyerAlmUid,
+              kind: 'earned',
+            }
+          );
+          if (isAdminViewer || u.uid === actorUid) {
+            void persistUserProfile(updated, { actorUid, isAdmin: isAdminViewer }).catch(
+              () => undefined
+            );
+            if (updated.dailyLedger[0]) {
+              void persistLedgerEntry(u.uid, updated.dailyLedger[0], {
+                actorUid,
+                isAdmin: isAdminViewer,
+              }).catch(() => undefined);
+            }
+          }
+          return updated;
         }
         return u;
       })
@@ -647,12 +780,15 @@ export default function App() {
   const handleUpdateOrder = (updated: OrderRecord) => {
     if (!requireGoogleAuth('update an order or delivery status')) return;
     setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+    void persistOrder(updated, { actorUid, isAdmin: isAdminViewer }).catch(() => undefined);
   };
 
   const handleLogSession = (session: TimeSessionLog) => {
     if (!requireGoogleAuth('log service time')) return;
     if (session.providerUid === session.clientUid) return;
     setSessions((prev) => [session, ...prev]);
+    void persistTimeSession(session).catch(() => undefined);
+
     const rateUsd =
       session.durationHours > 0
         ? Number((session.usdEquivalent / session.durationHours).toFixed(2))
@@ -660,41 +796,69 @@ export default function App() {
     setUsers((prev) =>
       prev.map((u) => {
         if (u.uid === session.providerUid) {
-          const updated = {
-            ...u,
-            hoursServed: Number((u.hoursServed + session.durationHours).toFixed(2)),
-            clientsServedCount: u.clientsServedCount + 1,
-            vacationCreditHours:
-              session.hourClass === 'Hard' || session.hourClass === 'Medium'
-                ? Number((u.vacationCreditHours + session.durationHours * 0.25).toFixed(2))
-                : u.vacationCreditHours,
-          };
-          return appendLedgerToUser(updated, {
-            serviceTitle: session.serviceTitle,
-            hoursDelta: session.durationHours,
-            rateUsdAtTime: rateUsd,
-            hourClassAtTime: session.hourClass,
-            lockedUsdDelta: session.usdEquivalent,
-            scope: session.scope,
-            counterpartyAlmUid: session.clientAlmUid,
-            kind: 'earned',
-          });
+          const updated = appendLedgerToUser(
+            {
+              ...u,
+              hoursServed: Number((u.hoursServed + session.durationHours).toFixed(2)),
+              clientsServedCount: u.clientsServedCount + 1,
+              vacationCreditHours:
+                session.hourClass === 'Hard' || session.hourClass === 'Medium'
+                  ? Number((u.vacationCreditHours + session.durationHours * 0.25).toFixed(2))
+                  : u.vacationCreditHours,
+            },
+            {
+              serviceTitle: session.serviceTitle,
+              hoursDelta: session.durationHours,
+              rateUsdAtTime: rateUsd,
+              hourClassAtTime: session.hourClass,
+              lockedUsdDelta: session.usdEquivalent,
+              scope: session.scope,
+              counterpartyAlmUid: session.clientAlmUid,
+              kind: 'earned',
+            }
+          );
+          if (isAdminViewer || u.uid === actorUid) {
+            void persistUserProfile(updated, { actorUid, isAdmin: isAdminViewer }).catch(
+              () => undefined
+            );
+            if (updated.dailyLedger[0]) {
+              void persistLedgerEntry(u.uid, updated.dailyLedger[0], {
+                actorUid,
+                isAdmin: isAdminViewer,
+              }).catch(() => undefined);
+            }
+          }
+          return updated;
         }
         if (u.uid === session.clientUid) {
-          const updated = {
-            ...u,
-            hoursReceived: Number((u.hoursReceived + session.durationHours).toFixed(2)),
-          };
-          return appendLedgerToUser(updated, {
-            serviceTitle: session.serviceTitle,
-            hoursDelta: -session.durationHours,
-            rateUsdAtTime: rateUsd,
-            hourClassAtTime: session.hourClass,
-            lockedUsdDelta: -session.usdEquivalent,
-            scope: session.scope,
-            counterpartyAlmUid: session.providerAlmUid,
-            kind: 'spent',
-          });
+          const updated = appendLedgerToUser(
+            {
+              ...u,
+              hoursReceived: Number((u.hoursReceived + session.durationHours).toFixed(2)),
+            },
+            {
+              serviceTitle: session.serviceTitle,
+              hoursDelta: -session.durationHours,
+              rateUsdAtTime: rateUsd,
+              hourClassAtTime: session.hourClass,
+              lockedUsdDelta: -session.usdEquivalent,
+              scope: session.scope,
+              counterpartyAlmUid: session.providerAlmUid,
+              kind: 'spent',
+            }
+          );
+          if (isAdminViewer || u.uid === actorUid) {
+            void persistUserProfile(updated, { actorUid, isAdmin: isAdminViewer }).catch(
+              () => undefined
+            );
+            if (updated.dailyLedger[0]) {
+              void persistLedgerEntry(u.uid, updated.dailyLedger[0], {
+                actorUid,
+                isAdmin: isAdminViewer,
+              }).catch(() => undefined);
+            }
+          }
+          return updated;
         }
         return u;
       })
@@ -704,17 +868,21 @@ export default function App() {
   const handleSubmitReport = (report: ReportRecord) => {
     if (!requireGoogleAuth('submit an excuse or witness report')) return;
     setReports((prev) => [report, ...prev]);
+    void persistReport(report).catch(() => undefined);
   };
 
   const handleResolveReport = (reportId: string, deductHours: number) => {
     if (!requireGoogleAuth('resolve accountability reports')) return;
     const rep = reports.find((r) => r.id === reportId);
     if (!rep) return;
-    setReports((prev) =>
-      prev.map((r) =>
-        r.id === reportId ? { ...r, status: 'resolved', hoursDeducted: deductHours } : r
-      )
-    );
+    const resolvedReport: ReportRecord = {
+      ...rep,
+      status: 'resolved',
+      hoursDeducted: deductHours,
+    };
+    setReports((prev) => prev.map((r) => (r.id === reportId ? resolvedReport : r)));
+    void persistReport(resolvedReport).catch(() => undefined);
+
     if (deductHours > 0) {
       const { finalHourValueUsd: hourEquivalentUsd, serviceClass } =
         calculateAlmodearHourValue(listings, config);
@@ -722,20 +890,34 @@ export default function App() {
       setUsers((prev) =>
         prev.map((u) => {
           if (u.uid !== rep.targetUid) return u;
-          const updated = {
-            ...u,
-            hoursServed: Math.max(0, Number((u.hoursServed - deductHours).toFixed(2))),
-          };
-          return appendLedgerToUser(updated, {
-            serviceTitle: `Witness Report Deduction (${rep.id})`,
-            hoursDelta: -deductHours,
-            rateUsdAtTime: hourEquivalentUsd,
-            hourClassAtTime: serviceClass,
-            lockedUsdDelta: -deductUsd,
-            scope: 'city',
-            counterpartyAlmUid: rep.reporterAlmUid,
-            kind: 'deduction',
-          });
+          const updated = appendLedgerToUser(
+            {
+              ...u,
+              hoursServed: Math.max(0, Number((u.hoursServed - deductHours).toFixed(2))),
+            },
+            {
+              serviceTitle: `Witness Report Deduction (${rep.id})`,
+              hoursDelta: -deductHours,
+              rateUsdAtTime: hourEquivalentUsd,
+              hourClassAtTime: serviceClass,
+              lockedUsdDelta: -deductUsd,
+              scope: 'city',
+              counterpartyAlmUid: rep.reporterAlmUid,
+              kind: 'deduction',
+            }
+          );
+          if (isAdminViewer || u.uid === actorUid) {
+            void persistUserProfile(updated, { actorUid, isAdmin: isAdminViewer }).catch(
+              () => undefined
+            );
+            if (updated.dailyLedger[0]) {
+              void persistLedgerEntry(u.uid, updated.dailyLedger[0], {
+                actorUid,
+                isAdmin: isAdminViewer,
+              }).catch(() => undefined);
+            }
+          }
+          return updated;
         })
       );
     }
@@ -744,11 +926,13 @@ export default function App() {
   const handleAddOffer = (offer: ExchangeOffer) => {
     if (!requireGoogleAuth('list hours on P2P Exchange')) return;
     setExchangeOffers((prev) => [offer, ...prev]);
+    void persistExchangeOffer(offer, { actorUid, isAdmin: isAdminViewer }).catch(() => undefined);
   };
 
   const handleUpdateOffer = (offer: ExchangeOffer) => {
     if (!requireGoogleAuth('commit or confirm a P2P Exchange trade')) return;
     setExchangeOffers((prev) => prev.map((o) => (o.id === offer.id ? offer : o)));
+    void persistExchangeOffer(offer, { actorUid, isAdmin: isAdminViewer }).catch(() => undefined);
   };
 
   const handleTransferHours = (fromUid: string, toUid: string, hours: number) => {
@@ -762,36 +946,64 @@ export default function App() {
     setUsers((prev) =>
       prev.map((u) => {
         if (u.uid === fromUid) {
-          const updated = {
-            ...u,
-            hoursServed: Math.max(0, Number((u.hoursServed - hours).toFixed(2))),
-          };
-          return appendLedgerToUser(updated, {
-            serviceTitle: 'P2P Exchange Transfer Out',
-            hoursDelta: -hours,
-            rateUsdAtTime: hourEquivalentUsd,
-            hourClassAtTime: serviceClass,
-            lockedUsdDelta: -usdVal,
-            scope: 'global',
-            counterpartyAlmUid: receiver?.almUid,
-            kind: 'spent',
-          });
+          const updated = appendLedgerToUser(
+            {
+              ...u,
+              hoursServed: Math.max(0, Number((u.hoursServed - hours).toFixed(2))),
+            },
+            {
+              serviceTitle: 'P2P Exchange Transfer Out',
+              hoursDelta: -hours,
+              rateUsdAtTime: hourEquivalentUsd,
+              hourClassAtTime: serviceClass,
+              lockedUsdDelta: -usdVal,
+              scope: 'global',
+              counterpartyAlmUid: receiver?.almUid,
+              kind: 'spent',
+            }
+          );
+          if (isAdminViewer || u.uid === actorUid) {
+            void persistUserProfile(updated, { actorUid, isAdmin: isAdminViewer }).catch(
+              () => undefined
+            );
+            if (updated.dailyLedger[0]) {
+              void persistLedgerEntry(u.uid, updated.dailyLedger[0], {
+                actorUid,
+                isAdmin: isAdminViewer,
+              }).catch(() => undefined);
+            }
+          }
+          return updated;
         }
         if (u.uid === toUid) {
-          const updated = {
-            ...u,
-            hoursServed: Number((u.hoursServed + hours).toFixed(2)),
-          };
-          return appendLedgerToUser(updated, {
-            serviceTitle: 'P2P Exchange Transfer In',
-            hoursDelta: hours,
-            rateUsdAtTime: hourEquivalentUsd,
-            hourClassAtTime: serviceClass,
-            lockedUsdDelta: usdVal,
-            scope: 'global',
-            counterpartyAlmUid: sender?.almUid,
-            kind: 'earned',
-          });
+          const updated = appendLedgerToUser(
+            {
+              ...u,
+              hoursServed: Number((u.hoursServed + hours).toFixed(2)),
+            },
+            {
+              serviceTitle: 'P2P Exchange Transfer In',
+              hoursDelta: hours,
+              rateUsdAtTime: hourEquivalentUsd,
+              hourClassAtTime: serviceClass,
+              lockedUsdDelta: usdVal,
+              scope: 'global',
+              counterpartyAlmUid: sender?.almUid,
+              kind: 'earned',
+            }
+          );
+          if (isAdminViewer || u.uid === actorUid) {
+            void persistUserProfile(updated, { actorUid, isAdmin: isAdminViewer }).catch(
+              () => undefined
+            );
+            if (updated.dailyLedger[0]) {
+              void persistLedgerEntry(u.uid, updated.dailyLedger[0], {
+                actorUid,
+                isAdmin: isAdminViewer,
+              }).catch(() => undefined);
+            }
+          }
+          return updated;
         }
         return u;
       })
@@ -801,21 +1013,25 @@ export default function App() {
   const handleCreateAssociation = (assoc: Association) => {
     if (!requireGoogleAuth('create an association')) return;
     setAssociations((prev) => [assoc, ...prev]);
+    void persistAssociationTree(assoc, actorUid).catch(() => undefined);
   };
 
   const handleUpdateAssociation = (assoc: Association) => {
     if (!requireGoogleAuth('participate in association projects, votes, or chat')) return;
     setAssociations((prev) => prev.map((a) => (a.id === assoc.id ? assoc : a)));
+    void persistAssociationTree(assoc, actorUid).catch(() => undefined);
   };
 
   const handleAddProvider = (lp: LogisticsProvider) => {
     if (!requireGoogleAuth('register a delivery service')) return;
     setLogistics((prev) => [lp, ...prev]);
+    void persistLogisticsProvider(lp).catch(() => undefined);
   };
 
   const handleSendMessage = (msg: DirectMessage) => {
     if (!requireGoogleAuth('send a direct message')) return;
     setMessages((prev) => [...prev, msg]);
+    void persistDirectMessage(msg, currentUser).catch(() => undefined);
   };
 
   const handleToggleMute = (targetUid: string) => {
@@ -824,12 +1040,18 @@ export default function App() {
       prev.map((u) => {
         if (u.uid !== currentUser.uid) return u;
         const alreadyMuted = u.mutedUserUids.includes(targetUid);
-        return {
+        const updated: UserProfile = {
           ...u,
           mutedUserUids: alreadyMuted
             ? u.mutedUserUids.filter((id) => id !== targetUid)
             : [...u.mutedUserUids, targetUid],
         };
+        if (isAdminViewer || u.uid === actorUid) {
+          void persistUserProfile(updated, { actorUid, isAdmin: isAdminViewer }).catch(
+            () => undefined
+          );
+        }
+        return updated;
       })
     );
   };
@@ -850,44 +1072,71 @@ export default function App() {
     setUsers((prev) =>
       prev.map((u) => {
         if (u.uid === currentUser.uid) {
-          const updated = {
-            ...u,
-            hoursReceived: Number((u.hoursReceived + totalOut).toFixed(2)),
-          };
-          return appendLedgerToUser(updated, {
-            serviceTitle: `Batch Payout: ${label}`,
-            hoursDelta: -totalOut,
-            rateUsdAtTime: hourEquivalentUsd,
-            hourClassAtTime: serviceClass,
-            lockedUsdDelta: -totalUsdOut,
-            scope: 'global',
-            kind: 'spent',
-          });
+          const updated = appendLedgerToUser(
+            {
+              ...u,
+              hoursReceived: Number((u.hoursReceived + totalOut).toFixed(2)),
+            },
+            {
+              serviceTitle: `Batch Payout: ${label}`,
+              hoursDelta: -totalOut,
+              rateUsdAtTime: hourEquivalentUsd,
+              hourClassAtTime: serviceClass,
+              lockedUsdDelta: -totalUsdOut,
+              scope: 'global',
+              kind: 'spent',
+            }
+          );
+          if (isAdminViewer || u.uid === actorUid) {
+            void persistUserProfile(updated, { actorUid, isAdmin: isAdminViewer }).catch(
+              () => undefined
+            );
+            if (updated.dailyLedger[0]) {
+              void persistLedgerEntry(u.uid, updated.dailyLedger[0], {
+                actorUid,
+                isAdmin: isAdminViewer,
+              }).catch(() => undefined);
+            }
+          }
+          return updated;
         }
         const match = validRows.find((r) => r.almUid === u.almUid);
         if (match) {
           const rowHours = Number(match.hours);
           const rowUsd = Number((rowHours * hourEquivalentUsd).toFixed(2));
-          const updated = {
-            ...u,
-            hoursServed: Number((u.hoursServed + rowHours).toFixed(2)),
-          };
-          return appendLedgerToUser(updated, {
-            serviceTitle: `Batch Payout Received: ${label}`,
-            hoursDelta: rowHours,
-            rateUsdAtTime: hourEquivalentUsd,
-            hourClassAtTime: serviceClass,
-            lockedUsdDelta: rowUsd,
-            scope: 'global',
-            counterpartyAlmUid: currentUser.almUid,
-            kind: 'earned',
-          });
+          const updated = appendLedgerToUser(
+            {
+              ...u,
+              hoursServed: Number((u.hoursServed + rowHours).toFixed(2)),
+            },
+            {
+              serviceTitle: `Batch Payout Received: ${label}`,
+              hoursDelta: rowHours,
+              rateUsdAtTime: hourEquivalentUsd,
+              hourClassAtTime: serviceClass,
+              lockedUsdDelta: rowUsd,
+              scope: 'global',
+              counterpartyAlmUid: currentUser.almUid,
+              kind: 'earned',
+            }
+          );
+          if (isAdminViewer || u.uid === actorUid) {
+            void persistUserProfile(updated, { actorUid, isAdmin: isAdminViewer }).catch(
+              () => undefined
+            );
+            if (updated.dailyLedger[0]) {
+              void persistLedgerEntry(u.uid, updated.dailyLedger[0], {
+                actorUid,
+                isAdmin: isAdminViewer,
+              }).catch(() => undefined);
+            }
+          }
+          return updated;
         }
         return u;
       })
     );
 
-    // Log to Almodear API Clients-to-Person ledger (supports both Express & static GitHub Pages)
     void executeAlmodearWidgetApi('/api/almodear/clients-to-person', {
       recipientAlmUid: validRows[0]?.almUid || 'ALM-2',
       recipientName: label,
@@ -895,11 +1144,14 @@ export default function App() {
     });
   };
 
-  // Admin Mock Data Management (#12)
+  // Admin Network Sample Dataset Controls (Persisted to Firestore + Backend Store)
   const handleDeleteAllMockData = () => {
-    if (!requireGoogleAuth('manage admin mock data') || !isAdminViewer) return;
+    if (!requireGoogleAuth('manage network dataset') || !isAdminViewer) return;
     const cleanAdmin: UserProfile = {
       ...currentUser,
+      uid: actorUid,
+      almUid: 'ALM-1',
+      isVerified: true,
       hoursServed: 0,
       hoursReceived: 0,
       earnedUsdBalance: 0,
@@ -914,6 +1166,7 @@ export default function App() {
       wealthSuccessors: [],
       mutedUserUids: [],
     };
+    setSeedClearedFlag(true);
     setUsers([cleanAdmin]);
     setCurrentUserUid(cleanAdmin.uid);
     setListings([]);
@@ -926,44 +1179,121 @@ export default function App() {
     setMessages([]);
     setBatchPresets([]);
     setDelegates([]);
+    setApiLogs([]);
     setAdminInspectUid(null);
     setProfileModalUid(null);
     setMarketModalItem(null);
 
-    syncStaticMockOperations('clear');
-    void fetch('/api/almodear/admin/mock-data', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'clear' }),
-    }).catch(() => undefined);
+    syncStaticSampleOperations('clear');
+    void clearAllFirestoreMockData(cleanAdmin, config).catch(() => undefined);
+    void (async () => {
+      const headers = await getAuthHeaders();
+      await fetch('/api/almodear/admin/mock-data', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action: 'clear' }),
+      }).catch(() => undefined);
+    })();
   };
 
   const handleRestoreMockData = () => {
-    if (!requireGoogleAuth('restore mock data') || !isAdminViewer) return;
-    setUsers(INITIAL_USERS);
-    setCurrentUserUid(INITIAL_USERS[0].uid);
-    setListings(INITIAL_LISTINGS);
-    setOrders(INITIAL_ORDERS);
-    setSessions(INITIAL_SESSIONS);
-    setReports(INITIAL_REPORTS);
-    setExchangeOffers(INITIAL_EXCHANGE_OFFERS);
-    setAssociations(INITIAL_ASSOCIATIONS);
-    setLogistics(INITIAL_LOGISTICS);
-    setMessages(INITIAL_MESSAGES);
+    if (!requireGoogleAuth('restore default dataset') || !isAdminViewer) return;
+    const hydratedUsers = INITIAL_USERS.map((u, idx) =>
+      idx === 0 && (firebaseUser?.email || '').toLowerCase() === SUPER_ADMIN_EMAIL
+        ? { ...u, uid: actorUid, name: firebaseUser?.displayName || u.name }
+        : u
+    );
+    const remapUid = (id: string) =>
+      id === 'u-alm-1' && (firebaseUser?.email || '').toLowerCase() === SUPER_ADMIN_EMAIL
+        ? actorUid
+        : id;
+
+    const hydratedListings = INITIAL_LISTINGS.map((l) => ({ ...l, ownerUid: remapUid(l.ownerUid) }));
+    const hydratedOrders = INITIAL_ORDERS.map((o) => ({
+      ...o,
+      buyerUid: remapUid(o.buyerUid),
+      sellerUid: remapUid(o.sellerUid),
+    }));
+    const hydratedSessions = INITIAL_SESSIONS.map((s) => ({
+      ...s,
+      providerUid: remapUid(s.providerUid),
+      clientUid: remapUid(s.clientUid),
+    }));
+    const hydratedReports = INITIAL_REPORTS.map((r) => ({
+      ...r,
+      reporterUid: remapUid(r.reporterUid),
+      targetUid: remapUid(r.targetUid),
+    }));
+    const hydratedOffers = INITIAL_EXCHANGE_OFFERS.map((e) => ({
+      ...e,
+      sellerUid: remapUid(e.sellerUid),
+      buyerUid: e.buyerUid ? remapUid(e.buyerUid) : null,
+    }));
+    const hydratedAssocs = INITIAL_ASSOCIATIONS.map((a) => ({
+      ...a,
+      leaderUid: remapUid(a.leaderUid),
+      members: a.members.map((m) => ({
+        ...m,
+        uid: remapUid(m.uid),
+        votedLeaderUid: m.votedLeaderUid ? remapUid(m.votedLeaderUid) : null,
+      })),
+    }));
+    const hydratedLogistics = INITIAL_LOGISTICS.map((lp) => ({
+      ...lp,
+      ownerUid: remapUid(lp.ownerUid),
+    }));
+    const hydratedMessages = INITIAL_MESSAGES.map((m) => ({
+      ...m,
+      senderUid: remapUid(m.senderUid),
+      recipientUid: remapUid(m.recipientUid),
+    }));
+
+    setSeedClearedFlag(false);
+    setUsers(hydratedUsers);
+    setCurrentUserUid(hydratedUsers[0].uid);
+    setListings(hydratedListings);
+    setOrders(hydratedOrders);
+    setSessions(hydratedSessions);
+    setReports(hydratedReports);
+    setExchangeOffers(hydratedOffers);
+    setAssociations(hydratedAssocs);
+    setLogistics(hydratedLogistics);
+    setMessages(hydratedMessages);
     setBatchPresets(INITIAL_BATCH_PRESETS);
     setDelegates(INITIAL_DELEGATES);
     setConfig(INITIAL_CONFIG);
 
-    syncStaticMockOperations('restore');
-    void fetch('/api/almodear/admin/mock-data', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'restore', adminAlmUid: INITIAL_USERS[0].almUid }),
-    }).catch(() => undefined);
+    syncStaticSampleOperations('restore');
+    void seedFirestoreDataset(
+      {
+        users: hydratedUsers,
+        listings: hydratedListings,
+        orders: hydratedOrders,
+        sessions: hydratedSessions,
+        reports: hydratedReports,
+        exchangeOffers: hydratedOffers,
+        associations: hydratedAssocs,
+        logistics: hydratedLogistics,
+        messages: hydratedMessages,
+        batchPresets: INITIAL_BATCH_PRESETS,
+        delegates: INITIAL_DELEGATES,
+        config: INITIAL_CONFIG,
+      },
+      actorUid
+    ).catch(() => undefined);
+
+    void (async () => {
+      const headers = await getAuthHeaders();
+      await fetch('/api/almodear/admin/mock-data', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action: 'restore', adminAlmUid: hydratedUsers[0].almUid }),
+      }).catch(() => undefined);
+    })();
   };
 
   const handleAddMockSampleBatch = () => {
-    if (!requireGoogleAuth('add mock sample batch') || !isAdminViewer) return;
+    if (!requireGoogleAuth('add sample batch') || !isAdminViewer) return;
     const nextIdx = users.length + 1;
     const newAlmUid = `ALM-${nextIdx}`;
     const newUid = `usr-${nextIdx}-${Date.now().toString().slice(-3)}`;
@@ -1047,7 +1377,7 @@ export default function App() {
       kind: 'service',
       title: `Sample Solar & Smart Grid Maintenance #${nextIdx}`,
       category: 'Engineering',
-      description: 'Sample supply listing generated by Admin mock data tools.',
+      description: 'Sample supply listing generated by Admin network dataset controls.',
       scope: 'city',
       country: loc.country,
       city: loc.city,
@@ -1079,7 +1409,7 @@ export default function App() {
       kind: 'product',
       title: `Sample Local Supply Request #${nextIdx}`,
       category: 'Supplies',
-      description: 'Sample demand listing generated by Admin mock data tools.',
+      description: 'Sample demand listing generated by Admin network dataset controls.',
       scope: 'city',
       country: loc.country,
       city: loc.city,
@@ -1105,7 +1435,7 @@ export default function App() {
       providerUid: sampleUser.uid,
       providerAlmUid: sampleUser.almUid,
       providerName: sampleUser.name,
-      clientUid: currentUser.uid,
+      clientUid: actorUid,
       clientAlmUid: currentUser.almUid,
       clientName: currentUser.name,
       serviceTitle: `Sample Network Service #${nextIdx}`,
@@ -1117,9 +1447,25 @@ export default function App() {
       createdAt: nowStamp,
     };
 
+    setSeedClearedFlag(false);
     setUsers((prev) => [...prev, sampleUser]);
     setListings((prev) => [supplyListing, demandListing, ...prev]);
     setSessions((prev) => [sampleSession, ...prev]);
+
+    void persistUserProfile(sampleUser, { actorUid, isAdmin: true }).catch(() => undefined);
+    if (sampleUser.dailyLedger[0]) {
+      void persistLedgerEntry(sampleUser.uid, sampleUser.dailyLedger[0], {
+        actorUid,
+        isAdmin: true,
+      }).catch(() => undefined);
+    }
+    void persistListing(supplyListing).catch(() => undefined);
+    void persistListing(demandListing).catch(() => undefined);
+    void persistTimeSession(sampleSession).catch(() => undefined);
+    void persistPlatformConfig(config, actorUid, {
+      seedInitialized: true,
+      seedCleared: false,
+    }).catch(() => undefined);
   };
 
   const handleOpenMarketItem = (listing: MarketListing) => {
@@ -1186,7 +1532,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-300" />
             <span>
-              Google Maps Platform demo project quota exceeded. To continue uninterrupted map rendering, review{' '}
+              Google Maps Platform API quota exceeded. Review{' '}
               <a
                 href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
                 target="_blank"
@@ -1611,6 +1957,7 @@ export default function App() {
               listings={listings}
               orders={orders}
               config={config}
+              firestoreApiLogs={apiLogs}
               isAuthenticated={isAuthenticated}
               onRequireAuth={openAuthGate}
             />
@@ -1630,11 +1977,16 @@ export default function App() {
                 onUpdateConfig={(cfg) => {
                   if (!requireGoogleAuth('update platform config') || !isAdminViewer) return;
                   setConfig(cfg);
+                  void persistPlatformConfig(cfg, actorUid, {
+                    seedCleared: seedClearedFlag,
+                  }).catch(() => undefined);
                 }}
                 onResolveReport={handleResolveReport}
                 onUpdateDelegates={(next) => {
                   if (!requireGoogleAuth('update admin delegates') || !isAdminViewer) return;
+                  const prev = delegates;
                   setDelegates(next);
+                  void persistDelegates(next, prev).catch(() => undefined);
                 }}
                 onSelectUser={setProfileModalUid}
                 onDeleteAllMockData={handleDeleteAllMockData}
@@ -1759,6 +2111,7 @@ export default function App() {
           onSavePreset={(preset) => {
             if (!requireGoogleAuth('save batch payment presets')) return;
             setBatchPresets((prev) => [preset, ...prev]);
+            void persistBatchPreset(preset, actorUid).catch(() => undefined);
           }}
           onExecuteBatch={handleExecuteBatch}
           initialPresetName={batchModalInitial.name}

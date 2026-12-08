@@ -31,6 +31,7 @@ interface ApiConsoleViewProps {
   listings: MarketListing[];
   orders: OrderRecord[];
   config: PlatformConfig;
+  firestoreApiLogs?: ApiOperationRecord[];
   isAuthenticated?: boolean;
   onRequireAuth?: (actionLabel?: string) => void;
 }
@@ -41,6 +42,7 @@ export const ApiConsoleView: React.FC<ApiConsoleViewProps> = ({
   listings,
   orders,
   config,
+  firestoreApiLogs = [],
   isAuthenticated = false,
   onRequireAuth,
 }) => {
@@ -59,12 +61,25 @@ export const ApiConsoleView: React.FC<ApiConsoleViewProps> = ({
 
   const fetchOperations = async () => {
     const ops = await fetchAlmodearOperations(filterUid);
-    setOperations(ops);
+    const mergedMap = new Map<string, ApiOperationRecord>();
+    for (const op of ops) mergedMap.set(op.id, op);
+    for (const fOp of firestoreApiLogs) {
+      if (
+        !filterUid.trim() ||
+        fOp.almUid.toLowerCase() === filterUid.trim().toLowerCase()
+      ) {
+        if (!mergedMap.has(fOp.id)) mergedMap.set(fOp.id, fOp);
+      }
+    }
+    setOperations(
+      Array.from(mergedMap.values()).sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+    );
   };
 
   useEffect(() => {
     void fetchOperations();
-  }, [filterUid]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterUid, firestoreApiLogs]);
 
   const widgetOwner =
     users.find((u) => u.almUid === widgetOwnerUid) || users[0] || currentUser;
@@ -144,10 +159,33 @@ export const ApiConsoleView: React.FC<ApiConsoleViewProps> = ({
         <div className="rounded-xl border border-[#C5A45E]/40 bg-[#FAF6EC] dark:bg-[#2A261E] px-4 py-2.5 text-xs flex items-center gap-2">
           <Lock className="w-4 h-4 text-[#9E7B32] shrink-0" />
           <span>
-            Live test execution inside the widget requires signing in with Google so every UID deal is tied to a verified account.
+            Live execution inside the widget requires signing in with Google so every UID deal is verified.
           </span>
         </div>
       )}
+
+      {/* Hosting URL & Base Path Reference */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="rounded-xl border border-[#C5A45E]/35 bg-[#FAF6EC]/70 dark:bg-[#2A261E]/70 p-4 space-y-1">
+          <div className="text-xs font-semibold text-[#8A6924] dark:text-[#E7C87E]">
+            Base Path (<span className="font-mono-num">VITE_BASE_PATH</span>)
+          </div>
+          <p className="text-xs text-neutral-700 dark:text-neutral-300">
+            The website folder path where your app is hosted. Use{' '}
+            <span className="font-mono-num font-semibold">/</span> for a main domain (or let GitHub Actions set{' '}
+            <span className="font-mono-num font-semibold">/your-repo-name/</span> automatically on GitHub Pages). Active:{' '}
+            <span className="font-mono-num font-semibold">{basePath || '/'}</span>
+          </p>
+        </div>
+        <div className="rounded-xl border border-[#C5A45E]/35 bg-[#FAF6EC]/70 dark:bg-[#2A261E]/70 p-4 space-y-1">
+          <div className="text-xs font-semibold text-[#8A6924] dark:text-[#E7C87E]">
+            API Base URL (<span className="font-mono-num">VITE_API_BASE_URL</span>)
+          </div>
+          <p className="text-xs text-neutral-700 dark:text-neutral-300">
+            The server address for webhook dispatch if your Express server runs separately from GitHub Pages. Leave empty when using a single full-stack server or pure Firebase hosting.
+          </p>
+        </div>
+      </div>
 
       {/* Unified General Embeddable Widget Button Builder */}
       <div className="rounded-2xl border border-[#C5A45E]/45 bg-[#FAF6EC]/70 dark:bg-[#2A261E]/70 p-5 space-y-5">

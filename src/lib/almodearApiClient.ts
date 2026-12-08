@@ -1,4 +1,6 @@
 import { ApiOperationRecord } from '../types/almodear';
+import { auth, isFirebaseConfigured } from './firebase';
+import { persistApiLogToFirestore } from './firestoreStore';
 
 const STORAGE_KEY = 'almodear_widget_operations_v1';
 const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(
@@ -6,7 +8,7 @@ const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '
   ''
 );
 
-const DEFAULT_STATIC_OPS: ApiOperationRecord[] = [
+const DEFAULT_SAMPLE_OPS: ApiOperationRecord[] = [
   {
     id: 'OP-1001',
     almUid: 'ALM-1',
@@ -41,17 +43,32 @@ function isValidUid(uid: unknown): uid is string {
   return typeof uid === 'string' && /^ALM-[0-9]+$/.test(uid.trim());
 }
 
+export async function getAuthHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (isFirebaseConfigured && auth?.currentUser) {
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+    } catch {
+      // Proceed without token if unavailable
+    }
+  }
+  return headers;
+}
+
 function readLocalOps(): ApiOperationRecord[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_STATIC_OPS));
-      return DEFAULT_STATIC_OPS;
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_SAMPLE_OPS));
+      return DEFAULT_SAMPLE_OPS;
     }
     return JSON.parse(raw) as ApiOperationRecord[];
   } catch {
-    return DEFAULT_STATIC_OPS;
+    return DEFAULT_SAMPLE_OPS;
   }
 }
 
@@ -64,7 +81,7 @@ function writeLocalOps(ops: ApiOperationRecord[]) {
   }
 }
 
-function executeLocalFallback(
+function executeBrowserPersistenceFallback(
   endpoint: string,
   body: Record<string, unknown>
 ): { ok: boolean; error?: string; record?: ApiOperationRecord } {
@@ -286,7 +303,7 @@ export async function fetchAlmodearOperations(
       return (data.operations || []) as ApiOperationRecord[];
     }
   } catch {
-    // Fall back cleanly to static browser ledger when hosted on static GitHub Pages
+    // Fall back cleanly when static site runs without Express backend
   }
   const local = readLocalOps();
   if (!filterUid?.trim()) return local;
@@ -298,10 +315,13 @@ export async function executeAlmodearWidgetApi(
   endpoint: string,
   payload: Record<string, unknown>
 ): Promise<{ ok: boolean; error?: string; record?: ApiOperationRecord }> {
+  const headers = await getAuthHeaders();
+  let result: { ok: boolean; error?: string; record?: ApiOperationRecord } | null = null;
+
   try {
     const res = await fetch(`${API_BASE}${endpoint}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(payload),
     });
     const ct = res.headers.get('content-type') || '';
@@ -310,18 +330,27 @@ export async function executeAlmodearWidgetApi(
       if (!res.ok) {
         return { ok: false, error: data.error || 'Could not complete request.' };
       }
-      return { ok: true, record: data.record };
+      result = { ok: true, record: data.record };
     }
   } catch {
-    // Static host fallback below
+    // Static host fallback handled below
   }
-  return executeLocalFallback(endpoint, payload);
+
+  if (!result) {
+    result = executeBrowserPersistenceFallback(endpoint, payload);
+  }
+
+  if (result.ok && result.record && auth?.currentUser?.uid) {
+    await persistApiLogToFirestore(auth.currentUser.uid, result.record);
+  }
+
+  return result;
 }
 
-export function syncStaticMockOperations(action: 'clear' | 'restore') {
+export function syncStaticSampleOperations(action: 'clear' | 'restore') {
   if (action === 'clear') {
     writeLocalOps([]);
   } else {
-    writeLocalOps(DEFAULT_STATIC_OPS);
+    writeLocalOps(DEFAULT_SAMPLE_OPS);
   }
 }

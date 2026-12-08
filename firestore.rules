@@ -37,9 +37,12 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'almUid', 'name', 'country', 'city', 'district', 'isOnline', 'isVerified', 'isBlocked', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'uid', 'almUid', 'name', 'avatarUrl', 'nationality', 'country', 'city', 'district',
-          'lat', 'lng', 'isOnline', 'isVerified', 'isBlocked', 'frozenUntil', 'serviceSummary',
-          'adTitle', 'adMediaUrl', 'adMediaType', 'availableHours', 'hoursServed', 'hoursReceived',
-          'clientsServedCount', 'createdAt', 'updatedAt'
+          'lat', 'lng', 'isOnline', 'isVerified', 'isBlocked', 'frozenUntil',
+          'videoCallRequested', 'hidePhotoLogFromPublic', 'serviceSummary',
+          'adTitle', 'adMediaUrl', 'adMediaType', 'dailyWorkingHours', 'availableHours',
+          'hoursServed', 'hoursReceived', 'earnedUsdBalance', 'spentUsdBalance',
+          'clientsServedCount', 'idleMinutesWithoutRequests', 'vacationCreditHours',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.almUid is string && data.almUid.size() >= 5 && data.almUid.size() <= 32 && data.almUid.matches('^ALM-[0-9]+$')
@@ -52,17 +55,24 @@ service cloud.firestore {
         && data.isBlocked is bool
         && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500))
         && (!('nationality' in data) || (data.nationality is string && data.nationality.size() <= 80))
-        && (!('frozenUntil' in data) || (data.frozenUntil is string && data.frozenUntil.size() <= 40))
+        && (!('frozenUntil' in data) || data.frozenUntil == null || (data.frozenUntil is string && data.frozenUntil.size() <= 40))
+        && (!('videoCallRequested' in data) || data.videoCallRequested is bool)
+        && (!('hidePhotoLogFromPublic' in data) || data.hidePhotoLogFromPublic is bool)
         && (!('serviceSummary' in data) || (data.serviceSummary is string && data.serviceSummary.size() <= 400))
         && (!('adTitle' in data) || (data.adTitle is string && data.adTitle.size() <= 120))
         && (!('adMediaUrl' in data) || (data.adMediaUrl is string && data.adMediaUrl.size() <= 500))
         && (!('adMediaType' in data) || (data.adMediaType in ['image', 'video', 'none']))
         && (!('lat' in data) || data.lat is number)
         && (!('lng' in data) || data.lng is number)
+        && (!('dailyWorkingHours' in data) || (data.dailyWorkingHours is number && data.dailyWorkingHours >= 0 && data.dailyWorkingHours <= 24))
         && (!('availableHours' in data) || (data.availableHours is number && data.availableHours >= 0))
         && (!('hoursServed' in data) || (data.hoursServed is number && data.hoursServed >= 0))
         && (!('hoursReceived' in data) || (data.hoursReceived is number && data.hoursReceived >= 0))
+        && (!('earnedUsdBalance' in data) || (data.earnedUsdBalance is number && data.earnedUsdBalance >= 0))
+        && (!('spentUsdBalance' in data) || (data.spentUsdBalance is number && data.spentUsdBalance >= 0))
         && (!('clientsServedCount' in data) || (data.clientsServedCount is number && data.clientsServedCount >= 0))
+        && (!('idleMinutesWithoutRequests' in data) || (data.idleMinutesWithoutRequests is number && data.idleMinutesWithoutRequests >= 0))
+        && (!('vacationCreditHours' in data) || (data.vacationCreditHours is number && data.vacationCreditHours >= 0))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -72,7 +82,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'userId', 'email', 'publicContact', 'socialLinks',
           'absentMonthsLimit', 'photoCount', 'grantBalanceHours',
-          'monthlyFeePaidUntil', 'updatedAt'
+          'monthlyGrantHours', 'monthlyGrantUntil', 'monthlyFeePaidUntil',
+          'wealthSuccessors', 'mutedUserUids', 'updatedAt'
         ])
         && isValidId(data.userId)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
@@ -81,18 +92,58 @@ service cloud.firestore {
         && (!('absentMonthsLimit' in data) || (data.absentMonthsLimit is number && data.absentMonthsLimit >= 1 && data.absentMonthsLimit <= 24))
         && (!('photoCount' in data) || (data.photoCount is number && data.photoCount >= 0))
         && (!('grantBalanceHours' in data) || (data.grantBalanceHours is number && data.grantBalanceHours >= 0))
+        && (!('monthlyGrantHours' in data) || (data.monthlyGrantHours is number && data.monthlyGrantHours >= 0))
+        && (!('monthlyGrantUntil' in data) || data.monthlyGrantUntil == null || (data.monthlyGrantUntil is string && data.monthlyGrantUntil.size() <= 40))
         && (!('monthlyFeePaidUntil' in data) || (data.monthlyFeePaidUntil is string && data.monthlyFeePaidUntil.size() <= 40))
+        && (!('wealthSuccessors' in data) || (data.wealthSuccessors is list && data.wealthSuccessors.size() <= 10 && (data.wealthSuccessors.size() == 0 || data.wealthSuccessors[0] is map)))
+        && (!('mutedUserUids' in data) || (data.mutedUserUids is list && data.mutedUserUids.size() <= 100 && (data.mutedUserUids.size() == 0 || data.mutedUserUids[0] is string)))
         && data.updatedAt is timestamp;
+    }
+
+    function isValidLedgerItem(data) {
+      return data.keys().hasAll(['id', 'userId', 'date', 'serviceTitle', 'hoursDelta', 'rateUsdAtTime', 'hourClassAtTime', 'lockedUsdDelta', 'scope', 'kind', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'date', 'serviceTitle', 'hoursDelta', 'rateUsdAtTime',
+          'hourClassAtTime', 'lockedUsdDelta', 'scope', 'counterpartyAlmUid',
+          'kind', 'displayTime', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.date is string && data.date.size() <= 20
+        && data.serviceTitle is string && data.serviceTitle.size() >= 1 && data.serviceTitle.size() <= 160
+        && data.hoursDelta is number
+        && data.rateUsdAtTime is number && data.rateUsdAtTime >= 0
+        && data.hourClassAtTime in ['Closed', 'Easy', 'Medium', 'Hard']
+        && data.lockedUsdDelta is number
+        && data.scope in ['district', 'city', 'country', 'global']
+        && data.kind in ['earned', 'spent', 'deduction', 'grant', 'fee']
+        && (!('counterpartyAlmUid' in data) || data.counterpartyAlmUid == null || (data.counterpartyAlmUid is string && data.counterpartyAlmUid.size() <= 32))
+        && (!('displayTime' in data) || (data.displayTime is string && data.displayTime.size() <= 40))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPhotoLog(data) {
+      return data.keys().hasAll(['id', 'userId', 'capturedAt', 'note', 'source', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'dataUrl', 'capturedAt', 'note', 'source', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.capturedAt is string && data.capturedAt.size() <= 40
+        && data.note is string && data.note.size() <= 240
+        && data.source in ['live_camera', 'admin_video_call']
+        && (!('dataUrl' in data) || (data.dataUrl is string && data.dataUrl.size() <= 140000))
+        && data.createdAt is timestamp;
     }
 
     function isValidAdminMember(data) {
       return data.keys().hasAll(['userId', 'email', 'role', 'createdAt'])
-        && data.keys().hasOnly(['userId', 'email', 'role', 'permissions', 'votedCeoUid', 'successorEmail', 'successorDurationMonths', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'almUid', 'name', 'email', 'role', 'permissions', 'votedCeoUid', 'successorEmail', 'successorDurationMonths', 'createdAt'])
         && isValidId(data.userId)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.role in ['super_admin', 'delegate', 'ceo']
+        && (!('almUid' in data) || (data.almUid is string && data.almUid.size() <= 32))
+        && (!('name' in data) || (data.name is string && data.name.size() <= 120))
         && (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 20 && (data.permissions.size() == 0 || data.permissions[0] is string)))
-        && (!('votedCeoUid' in data) || (data.votedCeoUid is string && data.votedCeoUid.size() <= 128))
+        && (!('votedCeoUid' in data) || data.votedCeoUid == null || (data.votedCeoUid is string && data.votedCeoUid.size() <= 128))
         && (!('successorEmail' in data) || (data.successorEmail is string && data.successorEmail.size() <= 200))
         && (!('successorDurationMonths' in data) || (data.successorDurationMonths is number && data.successorDurationMonths >= 1 && data.successorDurationMonths <= 24))
         && data.createdAt is timestamp;
@@ -106,7 +157,7 @@ service cloud.firestore {
           'lat', 'lng', 'itemNumber', 'mediaUrl', 'mediaType', 'specs', 'inventory',
           'salesCount', 'hoursCost', 'allowInstallments', 'maxInstallments',
           'allowSubscription', 'subscriptionInterval', 'isAvailable', 'adMediaUrl',
-          'adMediaType', 'createdAt', 'updatedAt'
+          'adMediaType', 'associationId', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.ownerUid)
@@ -138,6 +189,7 @@ service cloud.firestore {
         && (!('subscriptionInterval' in data) || (data.subscriptionInterval in ['monthly', 'yearly', 'none']))
         && (!('adMediaUrl' in data) || (data.adMediaUrl is string && data.adMediaUrl.size() <= 500))
         && (!('adMediaType' in data) || (data.adMediaType in ['image', 'video', 'none']))
+        && (!('associationId' in data) || data.associationId == null || (data.associationId is string && data.associationId.size() <= 128))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -145,11 +197,12 @@ service cloud.firestore {
     function isValidOrder(data) {
       return data.keys().hasAll(['id', 'buyerUid', 'sellerUid', 'itemNumber', 'totalHours', 'paymentMode', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'id', 'buyerUid', 'buyerAlmUid', 'sellerUid', 'sellerAlmUid', 'listingId',
-          'itemNumber', 'itemTitle', 'quantity', 'totalHours', 'paymentMode',
-          'installmentsTotal', 'installmentsPaid', 'subscriptionInterval', 'subscriptionActive',
-          'deliveryProviderId', 'deliveryPriceHours', 'deliveryStatus', 'buyerConfirmed',
-          'status', 'createdAt', 'updatedAt'
+          'id', 'buyerUid', 'buyerAlmUid', 'buyerName', 'sellerUid', 'sellerAlmUid', 'sellerName',
+          'listingId', 'itemNumber', 'itemTitle', 'quantity', 'totalHours', 'totalUsdValue',
+          'paymentMode', 'installmentsTotal', 'installmentsPaid', 'subscriptionInterval',
+          'subscriptionActive', 'deliveryProviderId', 'deliveryProviderName', 'deliveryPriceHours',
+          'deliveryStatus', 'buyerConfirmed', 'status', 'scope', 'country', 'city', 'district',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.buyerUid)
@@ -160,25 +213,58 @@ service cloud.firestore {
         && data.paymentMode in ['one_time', 'installment', 'subscription']
         && data.status in ['pending', 'delivered', 'completed', 'cancelled']
         && (!('buyerAlmUid' in data) || (data.buyerAlmUid is string && data.buyerAlmUid.size() <= 32))
+        && (!('buyerName' in data) || (data.buyerName is string && data.buyerName.size() <= 120))
         && (!('sellerAlmUid' in data) || (data.sellerAlmUid is string && data.sellerAlmUid.size() <= 32))
+        && (!('sellerName' in data) || (data.sellerName is string && data.sellerName.size() <= 120))
         && (!('listingId' in data) || (data.listingId is string && data.listingId.size() <= 128))
         && (!('itemTitle' in data) || (data.itemTitle is string && data.itemTitle.size() <= 140))
         && (!('quantity' in data) || (data.quantity is number && data.quantity >= 1))
+        && (!('totalUsdValue' in data) || (data.totalUsdValue is number && data.totalUsdValue >= 0))
         && (!('installmentsTotal' in data) || (data.installmentsTotal is number && data.installmentsTotal >= 1))
         && (!('installmentsPaid' in data) || (data.installmentsPaid is number && data.installmentsPaid >= 0))
         && (!('subscriptionInterval' in data) || (data.subscriptionInterval in ['monthly', 'yearly', 'none']))
         && (!('subscriptionActive' in data) || data.subscriptionActive is bool)
-        && (!('deliveryProviderId' in data) || (data.deliveryProviderId is string && data.deliveryProviderId.size() <= 128))
+        && (!('deliveryProviderId' in data) || data.deliveryProviderId == null || (data.deliveryProviderId is string && data.deliveryProviderId.size() <= 128))
+        && (!('deliveryProviderName' in data) || data.deliveryProviderName == null || (data.deliveryProviderName is string && data.deliveryProviderName.size() <= 120))
         && (!('deliveryPriceHours' in data) || (data.deliveryPriceHours is number && data.deliveryPriceHours >= 0))
         && (!('deliveryStatus' in data) || (data.deliveryStatus in ['none', 'requested', 'in_transit', 'delivered_confirmed']))
         && (!('buyerConfirmed' in data) || data.buyerConfirmed is bool)
+        && (!('scope' in data) || (data.scope in ['district', 'city', 'country', 'global']))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 80))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 80))
+        && (!('district' in data) || (data.district is string && data.district.size() <= 80))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
+    function isValidTimeSession(data) {
+      return data.keys().hasAll(['id', 'providerUid', 'clientUid', 'serviceTitle', 'scope', 'durationHours', 'hourClass', 'usdEquivalent', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'providerUid', 'providerAlmUid', 'providerName',
+          'clientUid', 'clientAlmUid', 'clientName',
+          'serviceTitle', 'scope', 'durationHours', 'hourClass',
+          'usdEquivalent', 'status', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.providerUid)
+        && isValidId(data.clientUid)
+        && data.providerUid != data.clientUid
+        && data.serviceTitle is string && data.serviceTitle.size() >= 1 && data.serviceTitle.size() <= 160
+        && data.scope in ['district', 'city', 'country', 'global']
+        && data.durationHours is number && data.durationHours > 0 && data.durationHours <= 240
+        && data.hourClass in ['Closed', 'Easy', 'Medium', 'Hard']
+        && data.usdEquivalent is number && data.usdEquivalent >= 0
+        && data.status in ['completed', 'disputed']
+        && (!('providerAlmUid' in data) || (data.providerAlmUid is string && data.providerAlmUid.size() <= 32))
+        && (!('providerName' in data) || (data.providerName is string && data.providerName.size() <= 120))
+        && (!('clientAlmUid' in data) || (data.clientAlmUid is string && data.clientAlmUid.size() <= 32))
+        && (!('clientName' in data) || (data.clientName is string && data.clientName.size() <= 120))
+        && data.createdAt is timestamp;
+    }
+
     function isValidAssociation(data) {
       return data.keys().hasAll(['id', 'name', 'founderUid', 'leaderUid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'name', 'description', 'founderUid', 'leaderUid', 'leaderAlmUid', 'country', 'city', 'district', 'totalProfitHours', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'description', 'founderUid', 'leaderUid', 'leaderAlmUid', 'country', 'city', 'district', 'totalProfitHours', 'linkedItemNumbers', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
         && isValidId(data.founderUid)
@@ -189,24 +275,26 @@ service cloud.firestore {
         && (!('city' in data) || (data.city is string && data.city.size() <= 80))
         && (!('district' in data) || (data.district is string && data.district.size() <= 80))
         && (!('totalProfitHours' in data) || (data.totalProfitHours is number && data.totalProfitHours >= 0))
+        && (!('linkedItemNumbers' in data) || (data.linkedItemNumbers is list && data.linkedItemNumbers.size() <= 50 && (data.linkedItemNumbers.size() == 0 || data.linkedItemNumbers[0] is string)))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    function isValidAssocSubdoc(data) {
-      return data.keys().hasAll(['id', 'authorUid', 'createdAt'])
-        && data.keys().hasOnly(['id', 'authorUid', 'title', 'body', 'status', 'createdAt'])
+    function isValidAssocEntry(data) {
+      return data.keys().hasAll(['id', 'entryKind', 'authorUid', 'payload', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'entryKind', 'authorUid', 'payload', 'status', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
+        && data.entryKind in ['member', 'project', 'guide', 'message']
         && isValidId(data.authorUid)
-        && (!('title' in data) || (data.title is string && data.title.size() <= 160))
-        && (!('body' in data) || (data.body is string && data.body.size() <= 1000))
+        && data.payload is map
         && (!('status' in data) || (data.status is string && data.status.size() <= 40))
-        && data.createdAt is timestamp;
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidExchangeOffer(data) {
       return data.keys().hasAll(['id', 'sellerUid', 'hoursAmount', 'askingUsd', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'sellerUid', 'sellerAlmUid', 'sellerName', 'hoursAmount', 'askingUsd', 'buyerUid', 'buyerAlmUid', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'sellerUid', 'sellerAlmUid', 'sellerName', 'sellerAvatar', 'hoursAmount', 'askingUsd', 'buyerUid', 'buyerAlmUid', 'buyerName', 'status', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isValidId(data.sellerUid)
         && data.hoursAmount is number && data.hoursAmount > 0
@@ -214,21 +302,24 @@ service cloud.firestore {
         && data.status in ['open', 'buyer_committed', 'seller_confirmed', 'cancelled']
         && (!('sellerAlmUid' in data) || (data.sellerAlmUid is string && data.sellerAlmUid.size() <= 32))
         && (!('sellerName' in data) || (data.sellerName is string && data.sellerName.size() <= 120))
-        && (!('buyerUid' in data) || (data.buyerUid is string && data.buyerUid.size() <= 128))
-        && (!('buyerAlmUid' in data) || (data.buyerAlmUid is string && data.buyerAlmUid.size() <= 32))
+        && (!('sellerAvatar' in data) || (data.sellerAvatar is string && data.sellerAvatar.size() <= 500))
+        && (!('buyerUid' in data) || data.buyerUid == null || (data.buyerUid is string && data.buyerUid.size() <= 128))
+        && (!('buyerAlmUid' in data) || data.buyerAlmUid == null || (data.buyerAlmUid is string && data.buyerAlmUid.size() <= 32))
+        && (!('buyerName' in data) || data.buyerName == null || (data.buyerName is string && data.buyerName.size() <= 120))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidLogistics(data) {
       return data.keys().hasAll(['id', 'ownerUid', 'name', 'scope', 'priceHours', 'createdAt'])
-        && data.keys().hasOnly(['id', 'ownerUid', 'ownerAlmUid', 'name', 'isAssociation', 'scope', 'country', 'city', 'district', 'itemTypes', 'priceHours', 'isActive', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'ownerAlmUid', 'ownerName', 'name', 'isAssociation', 'scope', 'country', 'city', 'district', 'itemTypes', 'priceHours', 'isActive', 'createdAt'])
         && isValidId(data.id)
         && isValidId(data.ownerUid)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.scope in ['district', 'city', 'country', 'global']
         && data.priceHours is number && data.priceHours >= 0
         && (!('ownerAlmUid' in data) || (data.ownerAlmUid is string && data.ownerAlmUid.size() <= 32))
+        && (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 120))
         && (!('isAssociation' in data) || data.isAssociation is bool)
         && (!('country' in data) || (data.country is string && data.country.size() <= 80))
         && (!('city' in data) || (data.city is string && data.city.size() <= 80))
@@ -240,13 +331,14 @@ service cloud.firestore {
 
     function isValidDirectMessage(data) {
       return data.keys().hasAll(['id', 'senderUid', 'recipientUid', 'text', 'createdAt'])
-        && data.keys().hasOnly(['id', 'senderUid', 'senderAlmUid', 'recipientUid', 'recipientAlmUid', 'text', 'country', 'city', 'district', 'createdAt'])
+        && data.keys().hasOnly(['id', 'senderUid', 'senderAlmUid', 'senderName', 'recipientUid', 'recipientAlmUid', 'text', 'country', 'city', 'district', 'createdAt'])
         && isValidId(data.id)
         && isValidId(data.senderUid)
         && isValidId(data.recipientUid)
         && data.senderUid != data.recipientUid
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
         && (!('senderAlmUid' in data) || (data.senderAlmUid is string && data.senderAlmUid.size() <= 32))
+        && (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 120))
         && (!('recipientAlmUid' in data) || (data.recipientAlmUid is string && data.recipientAlmUid.size() <= 32))
         && (!('country' in data) || (data.country is string && data.country.size() <= 80))
         && (!('city' in data) || (data.city is string && data.city.size() <= 80))
@@ -256,13 +348,17 @@ service cloud.firestore {
 
     function isValidReport(data) {
       return data.keys().hasAll(['id', 'reporterUid', 'targetUid', 'type', 'reason', 'status', 'createdAt'])
-        && data.keys().hasOnly(['id', 'reporterUid', 'targetUid', 'type', 'reason', 'evidenceUrl', 'hoursDeducted', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'reporterUid', 'reporterAlmUid', 'reporterName', 'targetUid', 'targetAlmUid', 'targetName', 'type', 'reason', 'evidenceUrl', 'hoursDeducted', 'status', 'createdAt'])
         && isValidId(data.id)
         && isValidId(data.reporterUid)
         && isValidId(data.targetUid)
         && data.type in ['misconduct', 'excuse', 'witness']
         && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 1000
         && data.status in ['open', 'resolved']
+        && (!('reporterAlmUid' in data) || (data.reporterAlmUid is string && data.reporterAlmUid.size() <= 32))
+        && (!('reporterName' in data) || (data.reporterName is string && data.reporterName.size() <= 120))
+        && (!('targetAlmUid' in data) || (data.targetAlmUid is string && data.targetAlmUid.size() <= 32))
+        && (!('targetName' in data) || (data.targetName is string && data.targetName.size() <= 120))
         && (!('evidenceUrl' in data) || (data.evidenceUrl is string && data.evidenceUrl.size() <= 500))
         && (!('hoursDeducted' in data) || (data.hoursDeducted is number && data.hoursDeducted >= 0))
         && data.createdAt is timestamp;
@@ -270,37 +366,55 @@ service cloud.firestore {
 
     function isValidPlatformConfig(data) {
       return data.keys().hasAll(['closedRateUsd', 'easyRateUsd', 'mediumRateUsd', 'hardRateUsd', 'monthlyPlatformFeeHours', 'updatedAt'])
-        && data.keys().hasOnly(['closedRateUsd', 'easyRateUsd', 'mediumRateUsd', 'hardRateUsd', 'monthlyPlatformFeeHours', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly([
+          'closedRateUsd', 'easyRateUsd', 'mediumRateUsd', 'hardRateUsd',
+          'monthlyPlatformFeeHours', 'adminSuccessorEmail', 'adminSuccessorMonths',
+          'adminAbsent', 'seedInitialized', 'seedCleared', 'updatedBy', 'updatedAt'
+        ])
         && data.closedRateUsd is number && data.closedRateUsd >= 0
         && data.easyRateUsd is number && data.easyRateUsd >= 0
         && data.mediumRateUsd is number && data.mediumRateUsd >= 0
         && data.hardRateUsd is number && data.hardRateUsd >= 0
         && data.monthlyPlatformFeeHours is number && data.monthlyPlatformFeeHours >= 0
+        && (!('adminSuccessorEmail' in data) || (data.adminSuccessorEmail is string && data.adminSuccessorEmail.size() <= 200))
+        && (!('adminSuccessorMonths' in data) || (data.adminSuccessorMonths is number && data.adminSuccessorMonths >= 1 && data.adminSuccessorMonths <= 24))
+        && (!('adminAbsent' in data) || data.adminAbsent is bool)
+        && (!('seedInitialized' in data) || data.seedInitialized is bool)
+        && (!('seedCleared' in data) || data.seedCleared is bool)
         && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128))
         && data.updatedAt is timestamp;
     }
 
+    function isValidBatchPreset(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'name', 'recipients', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'name', 'recipients', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.recipients is list && data.recipients.size() <= 100 && (data.recipients.size() == 0 || data.recipients[0] is map)
+        && data.createdAt is timestamp;
+    }
+
     function isValidApiLog(data) {
       return data.keys().hasAll(['id', 'actorUid', 'operation', 'createdAt'])
-        && data.keys().hasOnly(['id', 'actorUid', 'actorAlmUid', 'actorName', 'operation', 'payloadSummary', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorUid', 'actorAlmUid', 'actorName', 'operation', 'endpoint', 'payloadSummary', 'createdAt'])
         && isValidId(data.id)
         && isValidId(data.actorUid)
         && data.operation is string && data.operation.size() >= 1 && data.operation.size() <= 100
         && (!('actorAlmUid' in data) || (data.actorAlmUid is string && data.actorAlmUid.size() <= 32))
         && (!('actorName' in data) || (data.actorName is string && data.actorName.size() <= 120))
+        && (!('endpoint' in data) || (data.endpoint is string && data.endpoint.size() <= 120))
         && (!('payloadSummary' in data) || (data.payloadSummary is string && data.payloadSummary.size() <= 500))
         && data.createdAt is timestamp;
     }
 
     match /public_profiles/{userId} {
-      allow get: if isValidId(userId) && isSignedIn();
-      allow list: if isSignedIn() && existing().isBlocked == false;
+      allow get: if isValidId(userId) && (existing().isBlocked == false || isSignedIn());
+      allow list: if existing().isBlocked == false;
       allow create: if isValidId(userId)
-        && isOwner(userId)
+        && (isOwner(userId) || isAdmin())
         && isValidPublicProfile(incoming())
-        && incoming().uid == request.auth.uid
-        && incoming().isVerified == false
-        && incoming().isBlocked == false
+        && (isAdmin() || (incoming().uid == request.auth.uid && incoming().isVerified == false && incoming().isBlocked == false))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
@@ -314,8 +428,10 @@ service cloud.firestore {
             isOwner(userId)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'avatarUrl', 'nationality', 'country', 'city', 'district',
-              'lat', 'lng', 'isOnline', 'serviceSummary', 'adTitle', 'adMediaUrl',
-              'adMediaType', 'availableHours', 'updatedAt'
+              'lat', 'lng', 'isOnline', 'videoCallRequested', 'hidePhotoLogFromPublic', 'serviceSummary',
+              'adTitle', 'adMediaUrl', 'adMediaType', 'dailyWorkingHours', 'availableHours',
+              'hoursServed', 'hoursReceived', 'earnedUsdBalance', 'spentUsdBalance',
+              'clientsServedCount', 'idleMinutesWithoutRequests', 'vacationCreditHours', 'updatedAt'
             ])
           )
         );
@@ -326,9 +442,9 @@ service cloud.firestore {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
       allow create: if isValidId(userId)
-        && isOwner(userId)
+        && (isOwner(userId) || isAdmin())
         && isValidUserPrivate(incoming())
-        && incoming().userId == request.auth.uid
+        && (isAdmin() || incoming().userId == request.auth.uid)
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
         && isValidUserPrivate(incoming())
@@ -340,26 +456,59 @@ service cloud.firestore {
             isOwner(userId)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'publicContact', 'socialLinks', 'absentMonthsLimit',
-              'photoCount', 'monthlyFeePaidUntil', 'updatedAt'
+              'photoCount', 'monthlyFeePaidUntil', 'wealthSuccessors', 'mutedUserUids', 'updatedAt'
             ])
           )
         );
       allow delete: if isValidId(userId) && isAdmin();
+
+      match /ledger/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin()) && existing().userId == userId;
+        allow create: if isValidId(userId)
+          && isValidId(entryId)
+          && (isOwner(userId) || isAdmin())
+          && isValidLedgerItem(incoming())
+          && incoming().id == entryId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(entryId) && isAdmin();
+      }
+
+      match /photo_logs/{photoId} {
+        allow get: if isValidId(userId) && isValidId(photoId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin()) && existing().userId == userId;
+        allow create: if isValidId(userId)
+          && isValidId(photoId)
+          && (isOwner(userId) || isAdmin())
+          && isValidPhotoLog(incoming())
+          && incoming().id == photoId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(photoId) && isAdmin();
+      }
     }
 
     match /admins/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      allow create, update: if isValidId(userId)
+      allow create: if isValidId(userId)
         && isAdmin()
         && isValidAdminMember(incoming())
         && incoming().createdAt == request.time;
+      allow update: if isValidId(userId)
+        && isAdmin()
+        && isValidAdminMember(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt;
       allow delete: if isValidId(userId) && isAdmin();
     }
 
     match /platform_config/{configId} {
-      allow get: if isValidId(configId) && isSignedIn();
-      allow list: if isSignedIn() && existing().monthlyPlatformFeeHours >= 0;
+      allow get: if isValidId(configId) && existing().monthlyPlatformFeeHours >= 0;
+      allow list: if existing().monthlyPlatformFeeHours >= 0;
       allow create, update: if isValidId(configId)
         && isAdmin()
         && isValidPlatformConfig(incoming())
@@ -368,13 +517,13 @@ service cloud.firestore {
     }
 
     match /listings/{listingId} {
-      allow get: if isValidId(listingId) && isSignedIn();
-      allow list: if isSignedIn() && existing().ownerUid is string;
+      allow get: if isValidId(listingId) && existing().ownerUid is string;
+      allow list: if existing().ownerUid is string;
       allow create: if isValidId(listingId)
         && isSignedIn()
         && isValidListing(incoming())
         && incoming().id == listingId
-        && incoming().ownerUid == request.auth.uid
+        && (incoming().ownerUid == request.auth.uid || isAdmin())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(listingId)
@@ -389,10 +538,16 @@ service cloud.firestore {
             isOwner(existing().ownerUid)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'category', 'description', 'scope', 'country', 'city', 'district',
-              'mediaUrl', 'mediaType', 'specs', 'inventory', 'hoursCost',
+              'lat', 'lng', 'mediaUrl', 'mediaType', 'specs', 'inventory', 'hoursCost',
               'allowInstallments', 'maxInstallments', 'allowSubscription',
-              'subscriptionInterval', 'isAvailable', 'adMediaUrl', 'adMediaType', 'updatedAt'
+              'subscriptionInterval', 'isAvailable', 'adMediaUrl', 'adMediaType', 'associationId', 'updatedAt'
             ])
+          ) ||
+          (
+            isSignedIn()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['inventory', 'salesCount', 'updatedAt'])
+            && incoming().inventory <= existing().inventory
+            && incoming().salesCount >= existing().salesCount
           )
         );
       allow delete: if isValidId(listingId) && (isOwner(existing().ownerUid) || isAdmin());
@@ -405,9 +560,9 @@ service cloud.firestore {
         && isSignedIn()
         && isValidOrder(incoming())
         && incoming().id == orderId
-        && incoming().buyerUid == request.auth.uid
+        && (incoming().buyerUid == request.auth.uid || isAdmin())
         && incoming().buyerUid != incoming().sellerUid
-        && incoming().status == 'pending'
+        && (isAdmin() || incoming().status == 'pending')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(orderId)
@@ -422,7 +577,7 @@ service cloud.firestore {
           (
             !(existing().status in ['completed', 'cancelled'])
             && (
-              (isOwner(existing().buyerUid) && incoming().diff(existing()).affectedKeys().hasOnly(['buyerConfirmed', 'status', 'subscriptionActive', 'installmentsPaid', 'deliveryProviderId', 'deliveryPriceHours', 'deliveryStatus', 'updatedAt'])) ||
+              (isOwner(existing().buyerUid) && incoming().diff(existing()).affectedKeys().hasOnly(['buyerConfirmed', 'status', 'subscriptionActive', 'installmentsPaid', 'deliveryProviderId', 'deliveryProviderName', 'deliveryPriceHours', 'deliveryStatus', 'updatedAt'])) ||
               (isOwner(existing().sellerUid) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryStatus', 'updatedAt']))
             )
           )
@@ -430,14 +585,28 @@ service cloud.firestore {
       allow delete: if isValidId(orderId) && isAdmin();
     }
 
+    match /time_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && existing().providerUid is string;
+      allow list: if existing().providerUid is string;
+      allow create: if isValidId(sessionId)
+        && isSignedIn()
+        && isValidTimeSession(incoming())
+        && incoming().id == sessionId
+        && (incoming().providerUid == request.auth.uid || incoming().clientUid == request.auth.uid || isAdmin())
+        && incoming().providerUid != incoming().clientUid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(sessionId) && isAdmin() && isValidTimeSession(incoming());
+      allow delete: if isValidId(sessionId) && isAdmin();
+    }
+
     match /associations/{assocId} {
-      allow get: if isValidId(assocId) && isSignedIn();
-      allow list: if isSignedIn() && existing().leaderUid is string;
+      allow get: if isValidId(assocId) && existing().leaderUid is string;
+      allow list: if existing().leaderUid is string;
       allow create: if isValidId(assocId)
         && isSignedIn()
         && isValidAssociation(incoming())
         && incoming().id == assocId
-        && incoming().founderUid == request.auth.uid
+        && (incoming().founderUid == request.auth.uid || isAdmin())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(assocId)
@@ -449,44 +618,56 @@ service cloud.firestore {
         && (
           isAdmin() ||
           (
+            isSignedIn()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['leaderUid', 'leaderAlmUid', 'updatedAt'])
+          ) ||
+          (
             isOwner(existing().leaderUid)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'leaderUid', 'leaderAlmUid', 'totalProfitHours', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'leaderUid', 'leaderAlmUid', 'totalProfitHours', 'linkedItemNumbers', 'updatedAt'])
           )
         );
       allow delete: if isValidId(assocId) && isAdmin();
 
       match /entries/{entryId} {
-        allow get: if isValidId(assocId) && isValidId(entryId) && isSignedIn() && exists(/databases/$(database)/documents/associations/$(assocId));
-        allow list: if isValidId(assocId) && isSignedIn() && existing().authorUid is string;
+        allow get: if isValidId(assocId) && isValidId(entryId) && existing().authorUid is string && exists(/databases/$(database)/documents/associations/$(assocId));
+        allow list: if isValidId(assocId) && existing().authorUid is string;
         allow create: if isValidId(assocId)
           && isValidId(entryId)
           && isSignedIn()
           && exists(/databases/$(database)/documents/associations/$(assocId))
-          && isValidAssocSubdoc(incoming())
+          && isValidAssocEntry(incoming())
           && incoming().id == entryId
-          && incoming().authorUid == request.auth.uid
-          && incoming().createdAt == request.time;
+          && (incoming().authorUid == request.auth.uid || isAdmin())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
         allow update: if isValidId(assocId)
           && isValidId(entryId)
           && isSignedIn()
-          && isValidAssocSubdoc(incoming())
+          && isValidAssocEntry(incoming())
           && incoming().id == existing().id
           && incoming().authorUid == existing().authorUid
+          && incoming().entryKind == existing().entryKind
           && incoming().createdAt == existing().createdAt
-          && (isAdmin() || (isOwner(get(/databases/$(database)/documents/associations/$(assocId)).data.leaderUid) && incoming().diff(existing()).affectedKeys().hasOnly(['status'])));
-        allow delete: if isValidId(assocId) && isValidId(entryId) && isAdmin();
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            isOwner(existing().authorUid) ||
+            (isOwner(get(/databases/$(database)/documents/associations/$(assocId)).data.leaderUid) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'payload', 'updatedAt'])) ||
+            (incoming().entryKind in ['guide', 'message'] && incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt']))
+          );
+        allow delete: if isValidId(assocId) && isValidId(entryId) && (isOwner(existing().authorUid) || isAdmin());
       }
     }
 
     match /exchange_offers/{offerId} {
-      allow get: if isValidId(offerId) && isSignedIn();
-      allow list: if isSignedIn() && existing().status is string;
+      allow get: if isValidId(offerId) && existing().status is string;
+      allow list: if existing().status is string;
       allow create: if isValidId(offerId)
         && isSignedIn()
         && isValidExchangeOffer(incoming())
         && incoming().id == offerId
-        && incoming().sellerUid == request.auth.uid
-        && incoming().status == 'open'
+        && (incoming().sellerUid == request.auth.uid || isAdmin())
+        && (isAdmin() || incoming().status == 'open')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(offerId)
@@ -500,7 +681,7 @@ service cloud.firestore {
           (
             !(existing().status in ['seller_confirmed', 'cancelled'])
             && (
-              (existing().status == 'open' && isSignedIn() && request.auth.uid != existing().sellerUid && incoming().status == 'buyer_committed' && incoming().buyerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['buyerUid', 'buyerAlmUid', 'status', 'updatedAt'])) ||
+              (existing().status == 'open' && isSignedIn() && request.auth.uid != existing().sellerUid && incoming().status == 'buyer_committed' && incoming().buyerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['buyerUid', 'buyerAlmUid', 'buyerName', 'status', 'updatedAt'])) ||
               (isOwner(existing().sellerUid) && incoming().status in ['seller_confirmed', 'cancelled'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
             )
           )
@@ -509,13 +690,13 @@ service cloud.firestore {
     }
 
     match /logistics_providers/{providerId} {
-      allow get: if isValidId(providerId) && isSignedIn();
-      allow list: if isSignedIn() && existing().ownerUid is string;
+      allow get: if isValidId(providerId) && existing().ownerUid is string;
+      allow list: if existing().ownerUid is string;
       allow create: if isValidId(providerId)
         && isSignedIn()
         && isValidLogistics(incoming())
         && incoming().id == providerId
-        && incoming().ownerUid == request.auth.uid
+        && (incoming().ownerUid == request.auth.uid || isAdmin())
         && incoming().createdAt == request.time;
       allow update: if isValidId(providerId)
         && isValidLogistics(incoming())
@@ -539,7 +720,7 @@ service cloud.firestore {
         && isSignedIn()
         && isValidDirectMessage(incoming())
         && incoming().id == msgId
-        && incoming().senderUid == request.auth.uid
+        && (incoming().senderUid == request.auth.uid || isAdmin())
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isValidId(msgId) && isAdmin();
@@ -552,7 +733,7 @@ service cloud.firestore {
         && isSignedIn()
         && isValidReport(incoming())
         && incoming().id == reportId
-        && incoming().reporterUid == request.auth.uid
+        && (incoming().reporterUid == request.auth.uid || isAdmin())
         && incoming().status == 'open'
         && incoming().createdAt == request.time;
       allow update: if isValidId(reportId)
@@ -561,6 +742,18 @@ service cloud.firestore {
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt;
       allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    match /batch_presets/{presetId} {
+      allow get: if isValidId(presetId) && (isOwner(existing().ownerUid) || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(presetId)
+        && isSignedIn()
+        && isValidBatchPreset(incoming())
+        && incoming().id == presetId
+        && (incoming().ownerUid == request.auth.uid || isAdmin())
+        && incoming().createdAt == request.time;
+      allow update, delete: if isValidId(presetId) && (isOwner(existing().ownerUid) || isAdmin());
     }
 
     match /api_logs/{logId} {
